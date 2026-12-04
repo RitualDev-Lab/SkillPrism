@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import * as readline from "node:readline";
 import type { FederatedSkillRegistry } from "./federation.js";
@@ -30,9 +30,14 @@ export interface ProxyServerOptions {
 
 function constantTimeTokenMatch(provided: string | undefined, expected: string): boolean {
   if (!provided) return false;
-  const providedDigest = createHash("sha256").update(provided, "utf8").digest();
-  const expectedDigest = createHash("sha256").update(expected, "utf8").digest();
-  return timingSafeEqual(providedDigest, expectedDigest);
+  const providedBuf = Buffer.from(provided, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  const maxLen = Math.max(providedBuf.length, expectedBuf.length, 1);
+  const paddedProvided = Buffer.alloc(maxLen);
+  const paddedExpected = Buffer.alloc(maxLen);
+  providedBuf.copy(paddedProvided);
+  expectedBuf.copy(paddedExpected);
+  return timingSafeEqual(paddedProvided, paddedExpected) && providedBuf.length === expectedBuf.length;
 }
 
 function extractHeaderToken(req: IncomingMessage): string | undefined {
