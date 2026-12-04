@@ -1,0 +1,7 @@
+# SkillPrism
+> Progressive Skill Disclosure & Context Compaction Engine for Autonomous AI Coding Agents
+Canonical: https://ritualdev.in/skillprism/
+Docs: https://ritualdev-lab.github.io/SkillPrism/
+Full: https://ritualdev-lab.github.io/SkillPrism/llms-full.txt
+Compact: https://ritualdev-lab.github.io/SkillPrism/llms-small.txt
+Repository: https://github.com/RitualDev-Lab/SkillPrism

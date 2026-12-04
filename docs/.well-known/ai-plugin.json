@@ -1,0 +1,11 @@
+{
+  "schema_version": "v1",
+  "name_for_human": "SkillPrism",
+  "name_for_model": "skillprism",
+  "description_for_human": "JIT tool schema compaction and semantic receipts cutting MCP prompt token bloat by up to 98.9%.",
+  "description_for_model": "Use SkillPrism meta-tools (search_skills, load_skill, inspect_receipt) to discover MCP tools just-in-time via BM25 and compact large JSON outputs.",
+  "auth": { "type": "none" },
+  "logo_url": "https://ritualdev.in/og-image.png",
+  "contact_email": "developer@ritualdev.in",
+  "legal_info_url": "https://ritualdev.in/terms/"
+}

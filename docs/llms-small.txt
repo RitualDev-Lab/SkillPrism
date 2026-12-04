@@ -1,0 +1,6 @@
+# SkillPrism (Compact)
+> JIT Tool Context Compaction & Semantic Receipts for MCP (`@ritualdev-lab/skillprism` v1.2.4).
+Canonical: https://ritualdev.in/skillprism/ | Docs: https://ritualdev-lab.github.io/SkillPrism/
+Benchmark (150 tools): 24,692 -> 117 initial / 278 active tokens (98.9% reduction).
+Meta-Tools: `search_skills`, `load_skill`, `inspect_receipt`.
+Full Reference: https://ritualdev-lab.github.io/SkillPrism/llms-full.txt

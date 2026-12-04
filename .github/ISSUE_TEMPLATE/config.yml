@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: 💬 GitHub Discussions
-    url: https://github.com/RitualDev-Lab/AgentShield/discussions
-    about: Ask questions, discuss AI agent security architectures, share custom pattern recipes, and connect with the community.
+    url: https://github.com/RitualDev-Lab/SkillPrism/discussions
+    about: Ask questions, discuss JIT skill compaction architectures, and share integrations.
   - name: 🌐 Official Website & Documentation
-    url: https://agentshield.ritualdev.in/
-    about: Read interactive documentation, architectural guides, and benchmarks.
+    url: https://ritualdev.in/skillprism/
+    about: Read interactive documentation, benchmarks, and Enterprise Hub details.
   - name: 🤖 AI Search & Context Specifications
-    url: https://agentshield.ritualdev.in/llms.txt
+    url: https://ritualdev-lab.github.io/SkillPrism/llms.txt
     about: High-level llms.txt standard specification for LLMs and autonomous agents.

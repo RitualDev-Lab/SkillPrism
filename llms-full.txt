@@ -1,0 +1,27 @@
+# SkillPrism: Complete Technical Reference & AI Architecture Guide
+Canonical Homepage: https://ritualdev.in/skillprism/
+Docs Mirror: https://ritualdev-lab.github.io/SkillPrism/
+Repository: https://github.com/RitualDev-Lab/SkillPrism
+npm: `@ritualdev-lab/skillprism` (`1.2.4`) | License: Apache-2.0
+
+## Architecture & Meta-Tools
+1. `search_skills`: Searches out-of-context MCP tool catalogs using sub-millisecond Okapi BM25 scoring.
+2. `load_skill`: Injects only the requested tool schema JIT for active execution turns with TTL expiry.
+3. `inspect_receipt`: Drills down into compacted Semantic Receipts stored in the TTL vault without bloating context.
+
+## Benchmarks (`benchmarks/results.json`)
+- Static preload (150 tools): 24,692 prompt tokens
+- SkillPrism initial turn: 117 tokens (`99.5%` initial savings)
+- SkillPrism active turn: 278 tokens (**98.9% reduction**)
+
+## CLI & MCP Config
+```json
+{
+  "mcpServers": {
+    "skillprism": {
+      "command": "npx",
+      "args": ["-y", "@ritualdev-lab/skillprism", "proxy"]
+    }
+  }
+}
+```

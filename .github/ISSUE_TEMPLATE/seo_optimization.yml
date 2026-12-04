@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Help optimize **AgentShield** for developer discovery across classical search engines (Google, Bing) and Answer Engine Optimization (AEO / GEO for Claude, Perplexity, ChatGPT).
+        Help optimize **SkillPrism** for developer discovery across classical search engines (Google, Bing) and Answer Engine Optimization (AEO / GEO for Claude, Perplexity, ChatGPT).
   - type: dropdown
     id: seo-category
     attributes:

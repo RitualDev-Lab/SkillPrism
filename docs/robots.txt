@@ -1,3 +1,23 @@
 User-agent: *
 Allow: /
-Sitemap: https://skillprism.ritualdev.in/sitemap.xml
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://ritualdev-lab.github.io/SkillPrism/sitemap.xml
+# Canonical Product Page: https://ritualdev.in/skillprism/
+# LLMs-Txt: https://ritualdev-lab.github.io/SkillPrism/llms.txt
+# LLMs-Full-Txt: https://ritualdev-lab.github.io/SkillPrism/llms-full.txt
+# LLMs-Small-Txt: https://ritualdev-lab.github.io/SkillPrism/llms-small.txt

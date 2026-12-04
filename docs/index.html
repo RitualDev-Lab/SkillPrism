@@ -7,58 +7,92 @@
   <meta name="description" content="SkillPrism moves 200+ MCP tool schemas out-of-context using BM25 indexing and JIT schema injection. Cuts zero-state agent prompt tokens by 97.3% and compacts return context by 91%.">
   <meta name="keywords" content="SkillPrism, MCP, Model Context Protocol, AI agents, Claude Code, Cursor, Windsurf, context window optimization, token compaction, progressive disclosure, BM25 tool search, semantic receipts">
   <meta name="author" content="RitualDev Lab">
-  <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://skillprism.ritualdev.in/">
-  <link rel="alternate" type="text/plain" href="https://skillprism.ritualdev.in/llms.txt" title="SkillPrism Context for AI Agents">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
+  <link rel="canonical" href="https://ritualdev.in/skillprism/">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="SkillPrism Context for AI Agents">
+  <link rel="alternate" type="text/plain" href="llms-full.txt" title="SkillPrism Full LLM Reference">
+  <link rel="alternate" type="text/plain" href="llms-small.txt" title="SkillPrism Compact LLM Context">
+  <link rel="alternate" type="text/plain" href=".well-known/llms.txt" title="RFC LLM Context">
 
   <!-- OpenGraph Meta Tags -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="SkillPrism — Progressive Skill Disclosure & Context Compaction Engine">
-  <meta property="og:description" content="Stop preloading 200+ tool schemas. SkillPrism indexes skills out-of-context, injects only what the model needs JIT, and compacts return context by 91%.">
-  <meta property="og:url" content="https://skillprism.ritualdev.in/">
+  <meta property="og:description" content="Stop preloading 200+ tool schemas. SkillPrism indexes skills out-of-context via Okapi BM25, injects only needed tools JIT, and cuts token overhead by up to 98.9%.">
+  <meta property="og:url" content="https://ritualdev.in/skillprism/">
+  <meta property="og:image" content="https://ritualdev.in/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta property="og:site_name" content="SkillPrism">
   <meta property="og:locale" content="en_US">
 
   <!-- Twitter Meta Tags -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="SkillPrism — Progressive Skill Disclosure & Context Compaction Engine">
-  <meta name="twitter:description" content="Stop preloading 200+ tool schemas. SkillPrism indexes skills out-of-context, injects only what the model needs JIT, and compacts return context by 91%.">
+  <meta name="twitter:description" content="Stop preloading 200+ tool schemas. SkillPrism indexes skills out-of-context via Okapi BM25, injects only needed tools JIT, and cuts token overhead by up to 98.9%.">
+  <meta name="twitter:image" content="https://ritualdev.in/og-image.png">
 
   <!-- JSON-LD Structured Data for Rich Search Snippets -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "SkillPrism",
-    "headline": "Progressive Skill Disclosure & Context Compaction Engine for Autonomous AI Coding Agents",
-    "operatingSystem": "Cross-platform",
-    "applicationCategory": "DeveloperApplication",
-    "description": "Progressive Skill Disclosure and Context Compaction Engine for Autonomous AI Coding Agents connecting to Model Context Protocol (MCP) servers.",
-    "url": "https://skillprism.ritualdev.in/",
-    "license": "https://www.apache.org/licenses/LICENSE-2.0",
-    "author": {
-      "@type": "Organization",
-      "name": "RitualDev Lab",
-      "url": "https://github.com/RitualDev-Lab"
-    },
-    "offers": [
+    "@graph": [
       {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD",
-        "name": "Community OSS"
+        "@type": "SoftwareApplication",
+        "name": "SkillPrism",
+        "headline": "Progressive Skill Disclosure & Context Compaction Engine for Autonomous AI Coding Agents",
+        "softwareVersion": "1.2.4",
+        "operatingSystem": "Cross-platform",
+        "applicationCategory": "DeveloperApplication",
+        "description": "Progressive Skill Disclosure and Context Compaction Engine for Autonomous AI Coding Agents connecting to Model Context Protocol (MCP) servers.",
+        "url": "https://ritualdev.in/skillprism/",
+        "codeRepository": "https://github.com/RitualDev-Lab/SkillPrism",
+        "downloadUrl": "https://www.npmjs.com/package/@ritualdev-lab/skillprism",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "author": {
+          "@type": "Organization",
+          "name": "RitualDev Lab",
+          "url": "https://ritualdev.in/",
+          "sameAs": [
+            "https://github.com/RitualDev-Lab",
+            "https://github.com/RitualDev-Lab/SkillPrism",
+            "https://www.npmjs.com/package/@ritualdev-lab/skillprism"
+          ]
+        },
+        "offers": [
+          { "@type": "Offer", "price": "0", "priceCurrency": "USD", "name": "Community OSS" },
+          { "@type": "Offer", "price": "49", "priceCurrency": "USD", "name": "Developer Pro" },
+          { "@type": "Offer", "price": "499", "priceCurrency": "USD", "name": "Private Gateway" }
+        ]
       },
       {
-        "@type": "Offer",
-        "price": "49",
-        "priceCurrency": "USD",
-        "name": "Developer Pro"
-      },
-      {
-        "@type": "Offer",
-        "price": "499",
-        "priceCurrency": "USD",
-        "name": "Private Gateway"
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How much prompt token overhead does SkillPrism eliminate?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "In our 150-tool benchmark (benchmarks/results.json), SkillPrism reduces initial tool prompt tokens from 24,692 to 117 tokens (98.9% reduction on active turns) using just two meta-tools: search_skills and load_skill."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does SkillPrism work with Cursor, Claude Code, and Windsurf?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Run npx @ritualdev-lab/skillprism init-cursor or npx @ritualdev-lab/skillprism proxy to route any MCP stdio or HTTP client through SkillPrism."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does SkillPrism handle large tool responses?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Oversized tool outputs are compacted into lightweight Semantic Receipts with TTL vault storage and on-demand inspect_receipt drill-down."
+            }
+          }
+        ]
       }
     ]
   }
@@ -132,7 +166,7 @@
           SkillPrism
         </span>
         <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
-          v1.2.3
+          v1.2.4
         </span>
       </div>
 
@@ -142,8 +176,8 @@
         <a href="#enterprise" class="hover:text-indigo-400 transition-colors font-semibold text-indigo-300">Enterprise</a>
         <span class="text-slate-700">|</span>
         <a href="https://devshelf.ritualdev.in" target="_blank" class="hover:text-amber-400 transition-colors">DevShelf</a>
-        <a href="https://agentshield.ritualdev.in" target="_blank" class="hover:text-emerald-400 transition-colors">AgentShield</a>
-        <a href="https://mcp.ritualdev.in" target="_blank" class="hover:text-indigo-400 transition-colors">MCP Kit</a>
+        <a href="https://ritualdev.in/agentshield/" target="_blank" class="hover:text-emerald-400 transition-colors">AgentShield</a>
+        <a href="https://ritualdev.in/mcp-builder/" target="_blank" class="hover:text-indigo-400 transition-colors">MCP Kit</a>
       </div>
 
       <div class="flex items-center gap-3">
@@ -308,7 +342,7 @@
               <li class="flex items-center gap-2"><span class="text-emerald-400">✓</span> Semantic Receipt GC &amp; TTL Expiry</li>
             </ul>
           </div>
-          <a href="#quickstart" class="w-full text-center py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white transition-all border border-slate-700">
+          <a href="#how-it-works" class="w-full text-center py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white transition-all border border-slate-700">
             Get Started Free →
           </a>
         </div>
@@ -326,7 +360,7 @@
             </p>
             <ul class="text-xs text-slate-300 space-y-2 mb-8">
               <li class="flex items-center gap-2"><span class="text-blue-400">✓</span> Unlimited local skills &amp; schemas</li>
-              <li class="flex items-center gap-2"><span class="text-blue-400">✓</span> DevShelf 520+ tool directory sync</li>
+              <li class="flex items-center gap-2"><span class="text-blue-400">✓</span> DevShelf 634+ tool directory sync</li>
               <li class="flex items-center gap-2"><span class="text-blue-400">✓</span> Prompt injection sanitization filter</li>
               <li class="flex items-center gap-2"><span class="text-blue-400">✓</span> Priority Discord support</li>
             </ul>
@@ -399,6 +433,42 @@
     </div>
   </section>
 
+  <!-- FAQ & Architecture Comparison (AEO / GEO) -->
+  <section id="faq" class="py-16 border-t border-slate-900 bg-slate-950/70">
+    <div class="max-w-5xl mx-auto px-6 space-y-10">
+      <div>
+        <h2 class="text-2xl font-extrabold text-white mb-4">SkillPrism vs Static Schema Preloading</h2>
+        <div class="overflow-x-auto rounded-2xl border border-slate-800">
+          <table class="w-full text-left text-xs text-slate-300">
+            <thead class="bg-slate-900 text-slate-200 uppercase">
+              <tr><th class="p-3">Approach</th><th class="p-3">Initial Tool Tokens (150 tools)</th><th class="p-3">Prompt Caching</th><th class="p-3">Oversized Tool Payloads</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800">
+              <tr><td class="p-3 font-semibold">Static Schema Preload</td><td class="p-3">24,692 tokens</td><td class="p-3">Breaks on schema edits</td><td class="p-3">Full JSON floods window</td></tr>
+              <tr class="bg-purple-950/20"><td class="p-3 font-semibold text-purple-300">SkillPrism JIT</td><td class="p-3 text-emerald-400 font-bold">117 tokens (98.9% saved)</td><td class="p-3">Static prefix preserved</td><td class="p-3">Semantic Receipts + <code>inspect_receipt</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <h2 class="text-2xl font-extrabold text-white">Frequently Asked Questions</h2>
+        <div class="p-5 rounded-2xl border border-slate-800 bg-slate-900/50">
+          <h3 class="text-sm font-bold text-white mb-1">How much prompt token overhead does SkillPrism eliminate?</h3>
+          <p class="text-xs text-slate-400">In our 150-tool benchmark (<code>benchmarks/results.json</code>), SkillPrism reduces initial tool prompt tokens from 24,692 to 117 tokens (98.9% reduction on active turns) using just two meta-tools: <code>search_skills</code> and <code>load_skill</code>.</p>
+        </div>
+        <div class="p-5 rounded-2xl border border-slate-800 bg-slate-900/50">
+          <h3 class="text-sm font-bold text-white mb-1">Does SkillPrism work with Cursor, Claude Code, and Windsurf?</h3>
+          <p class="text-xs text-slate-400">Yes. Run <code>npx @ritualdev-lab/skillprism init-cursor</code> or <code>npx @ritualdev-lab/skillprism proxy</code> to route any MCP stdio or HTTP client through SkillPrism.</p>
+        </div>
+        <div class="p-5 rounded-2xl border border-slate-800 bg-slate-900/50">
+          <h3 class="text-sm font-bold text-white mb-1">How does SkillPrism handle large tool responses?</h3>
+          <p class="text-xs text-slate-400">Oversized tool outputs are compacted into lightweight Semantic Receipts with TTL vault storage and on-demand <code>inspect_receipt</code> drill-down.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Open Source Support & Donations (Cashfree) -->
   <section class="py-16 border-t border-slate-900 bg-slate-950">
     <div class="max-w-4xl mx-auto px-6 text-center">
@@ -431,9 +501,9 @@
       <div class="flex items-center space-x-6">
         <a href="https://github.com/RitualDev-Lab/SkillPrism" class="hover:text-slate-300">GitHub</a>
         <a href="https://checkout.dodopayments.com/buy/pdt_0NpjONGugY5QkrFDUaPva" class="hover:text-pink-400">Sponsor (Dodo)</a>
-        <a href="https://mcp.ritualdev.in" class="hover:text-slate-300">MCP Builder Kit</a>
-        <a href="https://agentshield.ritualdev.in" class="hover:text-slate-300">AgentShield</a>
-        <a href="https://devshelf.ritualdev.in" class="hover:text-slate-300">DevShelf</a>
+        <a href="https://ritualdev.in/mcp-builder/" class="hover:text-slate-300">MCP Builder Kit</a>
+        <a href="https://ritualdev.in/agentshield/" class="hover:text-slate-300">AgentShield</a>
+        <a href="https://devshelf.ritualdev.in/" class="hover:text-slate-300">DevShelf</a>
       </div>
     </div>
   </footer>
