@@ -1,12 +1,18 @@
 name: Release & Dual-Publish CI
 
 on:
+  release:
+    types: [published]
   push:
     tags:
-      - 'v*'
+      - "v[0-9]+.[0-9]+.[0-9]+*"
   workflow_dispatch:
 
 permissions: read-all
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test-matrix:
@@ -34,6 +40,12 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Check Formatting & Lint
+        run: pnpm run lint
+
+      - name: Build Package
+        run: pnpm run build
 
       - name: Run Test Suite
         run: pnpm test
@@ -69,15 +81,15 @@ jobs:
       - name: Generate SLSA Build Provenance Attestation
         uses: actions/attest-build-provenance@c074443f1aee8d4aeeae555aebba3282517141b2 # v2.2.3
         with:
-          subject-path: 'dist/**'
+          subject-path: "dist/**"
 
       - name: Generate CycloneDX SBOM
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
           path: ./
-          format: 'cyclonedx-json'
-          output-file: 'dist/skillprism-cyclonedx.sbom.json'
-          artifact-name: 'skillprism-cyclonedx.sbom.json'
+          format: "cyclonedx-json"
+          output-file: "dist/skillprism-cyclonedx.sbom.json"
+          artifact-name: "skillprism-cyclonedx.sbom.json"
           upload-artifact: true
           upload-release-assets: false
 
@@ -85,9 +97,9 @@ jobs:
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
           path: ./
-          format: 'spdx-json'
-          output-file: 'dist/skillprism-spdx.sbom.json'
-          artifact-name: 'skillprism-spdx.sbom.json'
+          format: "spdx-json"
+          output-file: "dist/skillprism-spdx.sbom.json"
+          artifact-name: "skillprism-spdx.sbom.json"
           upload-artifact: true
           upload-release-assets: false
 
@@ -101,6 +113,7 @@ jobs:
   dual-publish:
     name: Dual-Publish to npm & GitHub Packages
     needs: [build-and-attest]
+    if: github.repository == 'RitualDev-Lab/SkillPrism'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -110,11 +123,20 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
+      - name: Install pnpm
+        uses: pnpm/action-setup@fe02b34f77f8bc703788d5817da081398fad5dd2 # v4.0.0
+        with:
+          version: 9
+
       - name: Setup Node.js 22
         uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
         with:
           node-version: 22
-          registry-url: 'https://registry.npmjs.org'
+          registry-url: "https://registry.npmjs.org"
+          cache: "pnpm"
+
+      - name: Install dependencies, build & verify before publish
+        run: pnpm install --frozen-lockfile && pnpm run build && pnpm test
 
       - name: Download Build Artifacts
         uses: actions/download-artifact@cc203385981b70ca67e1cc392babf9cc229d5806 # v4.1.9
@@ -127,10 +149,12 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      - name: Reconfigure for GitHub Packages
+      - name: Publish to GitHub Packages
         run: |
           echo "@ritualdev-lab:registry=https://npm.pkg.github.com" > .npmrc
           echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc
           npm publish --provenance=false
+          rm -f .npmrc
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

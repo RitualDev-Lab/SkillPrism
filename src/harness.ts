@@ -1,6 +1,8 @@
+import type { FederatedSkillRegistry } from "./federation.js";
 import type { SkillIndex } from "./index-store.js";
 import { toMcpInputSchema } from "./interceptor.js";
 import { sanitizeSkillSummary, sanitizeToolDefinition } from "./prompt-guard.js";
+import type { TwoTierCache } from "./two-tier-cache.js";
 import type { SkillDefinition } from "./types.js";
 
 /**
@@ -50,6 +52,8 @@ export class JitHarness {
   private defaultIdleTtlMs: number;
   private maxActiveSkills = 10;
   private onToolsChangedListeners: Array<() => void> = [];
+  private cache?: TwoTierCache<any>;
+  private federationRegistry?: FederatedSkillRegistry;
 
   constructor(
     index: SkillIndex,
@@ -61,6 +65,31 @@ export class JitHarness {
     this.defaultTtlTurns = defaultTtlTurns;
     this.defaultIdleTtlMs = defaultIdleTtlMs;
     this.maxActiveSkills = maxActiveSkills;
+  }
+
+  public setCache(cache: TwoTierCache<any>): void {
+    this.cache = cache;
+  }
+
+  public getCache(): TwoTierCache<any> | undefined {
+    return this.cache;
+  }
+
+  public setFederationRegistry(registry: FederatedSkillRegistry): void {
+    this.federationRegistry = registry;
+  }
+
+  public getFederationRegistry(): FederatedSkillRegistry | undefined {
+    return this.federationRegistry;
+  }
+
+  private syncFederatedSkills(): void {
+    if (!this.federationRegistry) return;
+    for (const fedSkill of this.federationRegistry.getFederatedSkills()) {
+      if (!this.index.get(fedSkill.id)) {
+        this.index.register(fedSkill);
+      }
+    }
   }
 
   public getMaxActiveSkills(): number {
@@ -208,25 +237,46 @@ export class JitHarness {
         return { tool: name, status: "error", error: "Missing required parameter 'intent'" };
       }
 
+      this.syncFederatedSkills();
+
+      const cacheKey = `search:v${this.index.getMutationVersion()}:${limit}:${intent}`;
+      if (this.cache) {
+        const cachedData = await this.cache.get(cacheKey);
+        if (cachedData) {
+          return {
+            tool: name,
+            status: "success",
+            data: cachedData,
+          };
+        }
+      }
+
       const matches = this.index.search(intent, limit);
       const results = matches.map((m) => ({
         id: m.skill.id,
         name: m.skill.name,
         summary: sanitizeSkillSummary(m.skill),
         category: m.skill.category,
+        ...(m.skill.sourceServer ? { sourceServer: m.skill.sourceServer } : {}),
         permissions: m.skill.permissions || [],
         matchReason: m.matchReason,
         howToActivate: `Call load_skill({ skill_id: "${m.skill.id}" }) to invoke this tool.`,
       }));
 
+      const data = {
+        query: intent,
+        matchesFound: results.length,
+        skills: results,
+      };
+
+      if (this.cache) {
+        await this.cache.set(cacheKey, data, 300);
+      }
+
       return {
         tool: name,
         status: "success",
-        data: {
-          query: intent,
-          matchesFound: results.length,
-          skills: results,
-        },
+        data,
       };
     }
 
@@ -235,6 +285,8 @@ export class JitHarness {
       if (!skillId) {
         return { tool: name, status: "error", error: "Missing required parameter 'skill_id'" };
       }
+
+      this.syncFederatedSkills();
 
       const skill = this.index.get(skillId);
       if (!skill) {
@@ -245,7 +297,16 @@ export class JitHarness {
         };
       }
 
-      const toolSchema = this.convertToToolDefinition(skill);
+      const schemaCacheKey = `schema:v${this.index.getMutationVersion()}:${skillId}`;
+      let toolSchema: MetaToolDefinition | null = this.cache
+        ? await this.cache.get(schemaCacheKey)
+        : null;
+      if (!toolSchema) {
+        toolSchema = this.convertToToolDefinition(skill);
+        if (this.cache) {
+          await this.cache.set(schemaCacheKey, toolSchema, 3600);
+        }
+      }
 
       // Enforce dynamic budget ceiling on concurrent active tools
       if (this.activeSkills.size >= this.maxActiveSkills && !this.activeSkills.has(skillId)) {

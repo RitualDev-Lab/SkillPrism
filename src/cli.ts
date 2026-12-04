@@ -6,6 +6,7 @@ import { initProject } from "./init.js";
 import { McpProtocolInterceptor } from "./interceptor.js";
 import { SkillPrismProxyServer } from "./proxy-server.js";
 import type { SkillDefinition } from "./types.js";
+import { SKILLPRISM_VERSION } from "./version.js";
 
 const sampleSkills: SkillDefinition[] = [
   {
@@ -386,22 +387,84 @@ async function main() {
       }
     }
 
+    let federationRegistry: import("./federation.js").FederatedSkillRegistry | undefined;
+    if (process.env.SKILLPRISM_FEDERATION === "true") {
+      const { FederatedSkillRegistry } = await import("./federation.js");
+      federationRegistry = new FederatedSkillRegistry(
+        process.env.SKILLPRISM_NODE_ID,
+        process.env.SKILLPRISM_AGENT_ROLE || "skillprism-gateway",
+      );
+      await federationRegistry.initialize();
+    }
+
+    const proxy = new SkillPrismProxyServer(interceptor);
+
     const cleanup = async () => {
+      await proxy.close();
+      if (federationRegistry) {
+        await federationRegistry.close();
+      }
       await upstreamManager.closeAll();
       process.exit(0);
     };
     process.on("SIGINT", cleanup);
     process.on("SIGTERM", cleanup);
 
-    const proxy = new SkillPrismProxyServer(interceptor);
-
-    let port = 8080;
+    let port = Number.parseInt(process.env.PORT || "", 10) || 8080;
     const portIdx = args.indexOf("--port");
     if (portIdx !== -1 && args[portIdx + 1]) {
       port = Number.parseInt(args[portIdx + 1], 10) || 8080;
     }
 
+    let host = process.env.SKILLPRISM_HOST || process.env.HOST || "127.0.0.1";
+    const hostIdx = args.indexOf("--host");
+    if (hostIdx !== -1 && args[hostIdx + 1]) {
+      host = args[hostIdx + 1];
+    }
+
+    // Optional Enterprise Runtime Wiring (Zero-config standalone remains default)
+    let redisSentinelConfig:
+      | {
+          masterName: string;
+          sentinels: Array<{ host: string; port: number; zone?: string }>;
+          preferredZone?: string;
+        }
+      | undefined;
+    if (process.env.SKILLPRISM_REDIS_SENTINELS) {
+      const sentinels = process.env.SKILLPRISM_REDIS_SENTINELS.split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => {
+          const [sHost, sPort, zone] = entry.split(":");
+          return {
+            host: sHost || "127.0.0.1",
+            port: Number.parseInt(sPort || "26379", 10) || 26379,
+            ...(zone ? { zone } : {}),
+          };
+        });
+      if (sentinels.length > 0) {
+        redisSentinelConfig = {
+          masterName: process.env.SKILLPRISM_REDIS_MASTER || "mymaster",
+          sentinels,
+          preferredZone: process.env.SKILLPRISM_PREFERRED_ZONE,
+        };
+      }
+    } else if (process.env.SKILLPRISM_SHARED_CACHE === "true") {
+      redisSentinelConfig = {
+        masterName: process.env.SKILLPRISM_REDIS_MASTER || "mymaster",
+        sentinels: [{ host: "127.0.0.1", port: 26379, zone: "az-1" }],
+      };
+    }
+
+    const taintWebhookUrl = process.env.SKILLPRISM_TAINT_WEBHOOK_URL;
+
     if (isStdio) {
+      if (taintWebhookUrl) {
+        interceptor.setTaintGuardPolicy({ webhookUrl: taintWebhookUrl });
+      }
+      if (federationRegistry) {
+        interceptor.setFederationRegistry(federationRegistry);
+      }
       proxy.startStdio();
     } else {
       if (isSimulate) {
@@ -415,10 +478,14 @@ async function main() {
       }
       await proxy.startHttp({
         port,
+        host,
         authToken,
         allowedOrigins,
         maxBodySizeBytes,
         enableSessionIsolation: isolateSessions,
+        ...(redisSentinelConfig ? { redisSentinelConfig } : {}),
+        ...(federationRegistry ? { federationRegistry } : {}),
+        ...(taintWebhookUrl ? { taintGuard: { webhookUrl: taintWebhookUrl } } : {}),
       });
     }
   } else if (command === "graph" || command === "visualize") {
@@ -449,7 +516,7 @@ async function main() {
     console.log(JSON.stringify(stats, null, 2));
   } else {
     console.log(`
-📚 SkillPrism v1.2.3 — Progressive Skill Disclosure Engine
+📚 SkillPrism v${SKILLPRISM_VERSION} — Progressive Skill Disclosure Engine
 
 USAGE:
   skillprism init [--cursor|--claude|--all] Non-destructive config initializer (.mcp.json, CLAUDE.md)
@@ -459,6 +526,7 @@ USAGE:
   skillprism benchmark [--trajectory]      Run token savings & multi-turn trajectory economics benchmark
   skillprism sync                          Ingest community tools into out-of-context index
   skillprism proxy [--stdio|--port 8080]   Start transparent MCP proxy (forwards to real upstream tools)
+                   [--host <addr>]         HTTP bind host address (default: 127.0.0.1)
                    [--turn-ttl <N>]        Turns before inactive tools expire (default: 3)
                    [--idle-ttl <seconds>]  Seconds before inactive tools expire (default: 600)
                    [--no-turn-advance]     Disable automatic turn advancement on tool execution

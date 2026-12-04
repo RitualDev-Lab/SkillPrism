@@ -32,9 +32,21 @@ spec:
               value: "production"
             - name: PORT
               value: "8080"
+            - name: SKILLPRISM_HOST
+              value: "0.0.0.0"
             {{- if .Values.redis.enabled }}
+            {{- if or .Values.redis.auth.existingSecret .Values.redis.password }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.redis.auth.existingSecret | default (printf "%s-redis" (include "skillprism-hub.fullname" .)) }}
+                  key: {{ .Values.redis.auth.existingSecretPasswordKey | default "redis-password" }}
             - name: SKILLPRISM_REDIS_URL
-              value: "redis://:{{ .Values.redis.password }}@{{ include "skillprism-hub.fullname" . }}-redis:6379/0"
+              value: "redis://:$(REDIS_PASSWORD)@{{ include "skillprism-hub.fullname" . }}-redis:6379/0"
+            {{- else }}
+            - name: SKILLPRISM_REDIS_URL
+              value: "redis://{{ include "skillprism-hub.fullname" . }}-redis:6379/0"
+            {{- end }}
             {{- else }}
             - name: SKILLPRISM_REDIS_URL
               value: {{ .Values.externalRedis.url | quote }}

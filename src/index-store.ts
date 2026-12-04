@@ -13,6 +13,7 @@ import type {
   SkillDefinition,
   SkillSearchResult,
 } from "./types.js";
+import { SKILLPRISM_VERSION } from "./version.js";
 
 /**
  * SkillIndex
@@ -26,6 +27,11 @@ export class SkillIndex {
   private prompts: Map<string, McpPromptDefinition> = new Map();
   private resources: Map<string, McpResourceDefinition> = new Map();
   private persistentStore?: SkillPrismSqliteStore | VectorIndexAdapter;
+  private mutationVersion = 0;
+
+  public getMutationVersion(): number {
+    return this.mutationVersion;
+  }
 
   /**
    * Attaches a persistent SQLite/vector store for automatic sync on register
@@ -148,6 +154,7 @@ export class SkillIndex {
     }
 
     this.skills.set(storedSkill.id, storedSkill);
+    this.mutationVersion++;
 
     // Build searchable document text prioritizing name, tags, summary, and parameters
     const searchableContent = [
@@ -156,6 +163,7 @@ export class SkillIndex {
       storedSkill.summary,
       storedSkill.description,
       storedSkill.category,
+      ...(storedSkill.sourceServer ? [storedSkill.sourceServer] : []),
       ...(storedSkill.tags || []),
       ...(storedSkill.permissions || []),
       ...storedSkill.parameters.map((p) => `${p.name} ${p.description} ${p.type}`),
@@ -189,7 +197,7 @@ export class SkillIndex {
   public exportToJson(): string {
     const list = Array.from(this.skills.values());
     return JSON.stringify(
-      { version: "1.1.1", exportedAt: new Date().toISOString(), skills: list },
+      { version: SKILLPRISM_VERSION, exportedAt: new Date().toISOString(), skills: list },
       null,
       2,
     );
@@ -368,6 +376,7 @@ export class SkillIndex {
    */
   public importFromMcp(
     toolsList: Array<{ name: string; description?: string; inputSchema?: any }>,
+    sourceServer?: string,
   ): number {
     let count = 0;
     for (const tool of toolsList) {
@@ -407,9 +416,10 @@ export class SkillIndex {
         summary: cleanSummary || `Executes ${safeName}`,
         description: cleanDesc,
         category: "general",
-        tags: [safeName, "mcp-tool"],
+        tags: [safeName, "mcp-tool", ...(sourceServer ? [sourceServer] : [])],
         parameters,
         rawSchema: tool.inputSchema,
+        ...(sourceServer ? { sourceServer } : {}),
       });
       count++;
     }

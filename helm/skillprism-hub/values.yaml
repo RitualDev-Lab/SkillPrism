@@ -5,7 +5,7 @@ replicaCount: 2
 image:
   repository: ghcr.io/ritualdev-lab/skillprism
   pullPolicy: IfNotPresent
-  tag: "0.2.0"
+  tag: "1.2.4"
 
 imagePullSecrets: []
 nameOverride: ""
@@ -70,7 +70,12 @@ redis:
     repository: redis
     tag: "7.2-alpine"
     pullPolicy: IfNotPresent
-  password: "skillprism_prod_redis_vault_secret"
+  auth:
+    # Recommended for production: reference a pre-created Kubernetes Secret
+    existingSecret: ""
+    existingSecretPasswordKey: "redis-password"
+  # Leave empty in git; provide via --set redis.password=... or use auth.existingSecret
+  password: ""
   persistence:
     enabled: true
     size: 20Gi

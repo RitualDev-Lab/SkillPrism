@@ -1,7 +1,17 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import * as readline from "node:readline";
+import type { FederatedSkillRegistry } from "./federation.js";
+import type { FinOpsMetricsExporter } from "./finops-exporter.js";
 import { JitHarness } from "./harness.js";
-import { type JsonRpcNotification, McpProtocolInterceptor } from "./interceptor.js";
+import {
+  type JsonRpcNotification,
+  McpProtocolInterceptor,
+  type TaintGuardPolicy,
+} from "./interceptor.js";
+import { type RedisSentinelClusterConfig, RedisSentinelRoutingClient } from "./redis-sentinel.js";
+import { TwoTierCache } from "./two-tier-cache.js";
+import { SKILLPRISM_VERSION } from "./version.js";
 
 export interface ProxyServerOptions {
   port?: number;
@@ -10,6 +20,40 @@ export interface ProxyServerOptions {
   allowedOrigins?: string[];
   maxBodySizeBytes?: number;
   enableSessionIsolation?: boolean;
+  metricsExporter?: FinOpsMetricsExporter;
+  cache?: TwoTierCache<any>;
+  redisSentinel?: RedisSentinelRoutingClient;
+  redisSentinelConfig?: RedisSentinelClusterConfig;
+  federationRegistry?: FederatedSkillRegistry;
+  taintGuard?: TaintGuardPolicy;
+}
+
+function constantTimeTokenMatch(provided: string | undefined, expected: string): boolean {
+  if (!provided) return false;
+  const providedDigest = createHash("sha256").update(provided, "utf8").digest();
+  const expectedDigest = createHash("sha256").update(expected, "utf8").digest();
+  return timingSafeEqual(providedDigest, expectedDigest);
+}
+
+function extractHeaderToken(req: IncomingMessage): string | undefined {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === "string" && authHeader.trim().length > 0) {
+    const trimmed = authHeader.trim();
+    if (/^Bearer\s+/i.test(trimmed)) {
+      return trimmed.replace(/^Bearer\s+/i, "").trim();
+    }
+    return trimmed;
+  }
+
+  const apiKeyHeader = req.headers["x-api-key"];
+  if (typeof apiKeyHeader === "string" && apiKeyHeader.trim().length > 0) {
+    return apiKeyHeader.trim();
+  }
+  if (Array.isArray(apiKeyHeader) && apiKeyHeader[0]) {
+    return apiKeyHeader[0].trim();
+  }
+
+  return undefined;
 }
 
 interface SseClient {
@@ -43,6 +87,7 @@ export class SkillPrismProxyServer {
   private authToken?: string;
   private allowedOrigins?: string[];
   private maxBodySizeBytes = 2 * 1024 * 1024; // 2MB default limit
+  private redisSentinel?: RedisSentinelRoutingClient;
 
   constructor(interceptor: McpProtocolInterceptor) {
     this.interceptor = interceptor;
@@ -106,6 +151,16 @@ export class SkillPrismProxyServer {
       sessionInterceptor.setUpstreamManager(upstreamMgr);
     }
     sessionInterceptor.setAutoStepTurns(this.interceptor.isAutoStepTurns());
+    sessionInterceptor.setMetricsExporter(this.interceptor.getMetricsExporter());
+    sessionInterceptor.setTaintGuardPolicy(this.interceptor.getTaintGuardPolicy());
+    const sharedCache = this.interceptor.getCache();
+    if (sharedCache) {
+      sessionInterceptor.setCache(sharedCache);
+    }
+    const sharedFederation = this.interceptor.getFederationRegistry();
+    if (sharedFederation) {
+      sessionInterceptor.setFederationRegistry(sharedFederation);
+    }
 
     // Forward session notifications
     sessionInterceptor.onNotification((notification) => {
@@ -126,6 +181,22 @@ export class SkillPrismProxyServer {
 
   public getSessionInterceptor(sessionId: string): McpProtocolInterceptor | undefined {
     return this.sessions.get(sessionId)?.interceptor;
+  }
+
+  public getMetricsExporter(): FinOpsMetricsExporter {
+    return this.interceptor.getMetricsExporter();
+  }
+
+  public getCache(): TwoTierCache<any> | undefined {
+    return this.interceptor.getCache();
+  }
+
+  public getRedisSentinel(): RedisSentinelRoutingClient | undefined {
+    return this.redisSentinel;
+  }
+
+  public getFederationRegistry(): FederatedSkillRegistry | undefined {
+    return this.interceptor.getFederationRegistry();
   }
 
   /**
@@ -192,6 +263,26 @@ export class SkillPrismProxyServer {
     this.maxBodySizeBytes = options.maxBodySizeBytes || 2 * 1024 * 1024;
     this.sessionIsolationEnabled = Boolean(options.enableSessionIsolation);
 
+    if (options.metricsExporter) {
+      this.interceptor.setMetricsExporter(options.metricsExporter);
+    }
+    if (options.redisSentinel) {
+      this.redisSentinel = options.redisSentinel;
+    } else if (options.redisSentinelConfig) {
+      this.redisSentinel = new RedisSentinelRoutingClient(options.redisSentinelConfig);
+    }
+    if (options.cache) {
+      this.interceptor.setCache(options.cache);
+    } else if (this.redisSentinel && !this.interceptor.getCache()) {
+      this.interceptor.setCache(new TwoTierCache(1000, this.redisSentinel));
+    }
+    if (options.federationRegistry) {
+      this.interceptor.setFederationRegistry(options.federationRegistry);
+    }
+    if (options.taintGuard) {
+      this.interceptor.setTaintGuardPolicy(options.taintGuard);
+    }
+
     return new Promise((resolve, reject) => {
       const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
         const origin = req.headers.origin;
@@ -223,7 +314,7 @@ export class SkillPrismProxyServer {
         res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
         res.setHeader(
           "Access-Control-Allow-Headers",
-          "Content-Type, Authorization, mcp-session-id, x-session-id",
+          "Content-Type, Authorization, x-api-key, mcp-session-id, x-session-id",
         );
 
         if (req.method === "OPTIONS") {
@@ -235,14 +326,23 @@ export class SkillPrismProxyServer {
         const urlObj = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
         const pathname = urlObj.pathname;
 
-        // 2. Health check endpoint (can be queried unauthenticated)
-        if (req.method === "GET" && (pathname === "/health" || pathname === "/")) {
+        // 2. Health & readiness check endpoints (can be queried unauthenticated)
+        if (
+          req.method === "GET" &&
+          (pathname === "/health" ||
+            pathname === "/healthz" ||
+            pathname === "/ready" ||
+            pathname === "/")
+        ) {
+          const cache = this.interceptor.getCache();
+          const federation = this.interceptor.getFederationRegistry();
+          const taintPolicy = this.interceptor.getTaintGuardPolicy();
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(
             JSON.stringify({
               status: "ok",
               service: "SkillPrism Progressive JIT Gateway",
-              version: "1.2.3",
+              version: SKILLPRISM_VERSION,
               protocol: "MCP 2024-11-05",
               capabilities: {
                 tools: { listChanged: true },
@@ -252,28 +352,40 @@ export class SkillPrismProxyServer {
                 authConfigured: Boolean(this.authToken),
                 sessionIsolation: this.sessionIsolationEnabled,
                 maxBodySizeBytes: this.maxBodySizeBytes,
+                taintGuardEnabled: taintPolicy.enabled !== false,
               },
+              ...(cache ? { cache: cache.getStats() } : {}),
+              ...(this.redisSentinel ? { redisSentinel: this.redisSentinel.getStatus() } : {}),
+              ...(federation
+                ? {
+                    federation: {
+                      nodeId: federation.getNodeId(),
+                      activePeers: federation.getActivePeers().length,
+                      federatedSkills: federation.getFederatedSkills().length,
+                    },
+                  }
+                : {}),
             }),
           );
           return;
         }
 
-        // 3. HTTP Authentication Check
+        // 3. HTTP Authentication Check (Constant-Time Header Auth; query-string tokens rejected)
         if (this.authToken) {
-          const authHeader = req.headers.authorization;
-          let providedToken: string | undefined;
-
-          if (authHeader) {
-            if (authHeader.startsWith("Bearer ")) {
-              providedToken = authHeader.slice(7).trim();
-            } else {
-              providedToken = authHeader.trim();
-            }
-          } else {
-            providedToken = urlObj.searchParams.get("token") || undefined;
+          if (urlObj.searchParams.has("token")) {
+            res.writeHead(401, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                error: "Unauthorized",
+                message:
+                  "Query-string token authentication is disabled. Use Authorization: Bearer or x-api-key header.",
+              }),
+            );
+            return;
           }
 
-          if (providedToken !== this.authToken) {
+          const providedToken = extractHeaderToken(req);
+          if (!constantTimeTokenMatch(providedToken, this.authToken)) {
             res.writeHead(401, { "Content-Type": "application/json" });
             res.end(
               JSON.stringify({
@@ -283,6 +395,24 @@ export class SkillPrismProxyServer {
             );
             return;
           }
+        }
+
+        // 3.5. FinOps Prometheus & OTLP Metrics Endpoint
+        if (req.method === "GET" && pathname === "/metrics") {
+          const exporter = this.interceptor.getMetricsExporter();
+          const format = urlObj.searchParams.get("format");
+          const wantsJson =
+            format === "otlp" ||
+            format === "json" ||
+            req.headers.accept?.includes("application/json");
+          if (wantsJson) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify(exporter.toOtlpJson()));
+          } else {
+            res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" });
+            res.end(exporter.toPrometheusMetrics());
+          }
+          return;
         }
 
         // 4. Session Identification & Routing
