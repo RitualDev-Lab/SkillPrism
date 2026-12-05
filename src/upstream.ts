@@ -1,6 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { SkillIndex } from "./index-store.js";
+import { SKILLPRISM_VERSION } from "./version.js";
+
+export interface UpstreamToolDefinition {
+  name: string;
+  description?: string;
+  inputSchema?: any;
+}
 
 export interface UpstreamServerConfig {
   command?: string;
@@ -20,6 +27,7 @@ export interface UpstreamServerEntry {
   client?: Client;
   transport?: StdioClientTransport;
   tools: string[];
+  toolDefinitions?: UpstreamToolDefinition[];
 }
 
 /**
@@ -30,6 +38,33 @@ export interface UpstreamServerEntry {
 export class UpstreamManager {
   private servers: Map<string, UpstreamServerEntry> = new Map();
   private toolToServerMap: Map<string, string> = new Map();
+  private sanitizedToOriginalName: Map<string, string> = new Map();
+
+  private registerDiscoveredTools(
+    serverName: string,
+    rawTools: UpstreamToolDefinition[],
+  ): { toolNames: string[]; toolDefinitions: UpstreamToolDefinition[] } {
+    const toolNames: string[] = [];
+    const toolDefinitions: UpstreamToolDefinition[] = [];
+
+    for (const t of rawTools) {
+      if (!t || typeof t.name !== "string" || !t.name) continue;
+      toolNames.push(t.name);
+      toolDefinitions.push({
+        name: t.name,
+        ...(t.description !== undefined ? { description: t.description } : {}),
+        ...(t.inputSchema !== undefined ? { inputSchema: t.inputSchema } : {}),
+      });
+      this.toolToServerMap.set(t.name, serverName);
+      const safeName = t.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+      if (safeName !== t.name) {
+        this.toolToServerMap.set(safeName, serverName);
+        this.sanitizedToOriginalName.set(safeName, t.name);
+      }
+    }
+
+    return { toolNames, toolDefinitions };
+  }
 
   /**
    * Register and connect a real upstream MCP server
@@ -39,7 +74,8 @@ export class UpstreamManager {
       await this.disconnectServer(name);
     }
 
-    const discoveredTools: string[] = [];
+    let discoveredTools: string[] = [];
+    let toolDefinitions: UpstreamToolDefinition[] = [];
 
     if (config.command) {
       let safeEnv: Record<string, string> | undefined;
@@ -60,17 +96,16 @@ export class UpstreamManager {
       });
 
       const client = new Client(
-        { name: `SkillPrism-Proxy-${name}`, version: "1.2.3" },
+        { name: `SkillPrism-Proxy-${name}`, version: SKILLPRISM_VERSION },
         { capabilities: {} },
       );
 
       await client.connect(transport);
 
       const listResult = await client.listTools();
-      for (const t of listResult.tools || []) {
-        discoveredTools.push(t.name);
-        this.toolToServerMap.set(t.name, name);
-      }
+      const registered = this.registerDiscoveredTools(name, listResult.tools || []);
+      discoveredTools = registered.toolNames;
+      toolDefinitions = registered.toolDefinitions;
 
       this.servers.set(name, {
         name,
@@ -78,6 +113,7 @@ export class UpstreamManager {
         client,
         transport,
         tools: discoveredTools,
+        toolDefinitions,
       });
     } else if (config.url) {
       // HTTP / JSON-RPC endpoint
@@ -88,10 +124,9 @@ export class UpstreamManager {
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
         });
         const data: any = await res.json();
-        for (const t of data?.result?.tools || []) {
-          discoveredTools.push(t.name);
-          this.toolToServerMap.set(t.name, name);
-        }
+        const registered = this.registerDiscoveredTools(name, data?.result?.tools || []);
+        discoveredTools = registered.toolNames;
+        toolDefinitions = registered.toolDefinitions;
       } catch (err: any) {
         throw new Error(
           `Failed to query upstream HTTP server '${name}' at ${config.url}: ${err.message}`,
@@ -102,6 +137,7 @@ export class UpstreamManager {
         name,
         config,
         tools: discoveredTools,
+        toolDefinitions,
       });
     } else {
       throw new Error(
@@ -116,30 +152,27 @@ export class UpstreamManager {
    * Directly connect an HTTP upstream MCP server and optionally import its tools into SkillIndex
    */
   public async connectServer(name: string, url: string, index?: SkillIndex): Promise<string[]> {
-    const discoveredTools: string[] = [];
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
     });
     const data: any = await res.json();
-    const tools = data?.result?.tools || [];
-    for (const t of tools) {
-      discoveredTools.push(t.name);
-      this.toolToServerMap.set(t.name, name);
-    }
+    const tools = (data?.result?.tools || []) as UpstreamToolDefinition[];
+    const { toolNames, toolDefinitions } = this.registerDiscoveredTools(name, tools);
 
     this.servers.set(name, {
       name,
       config: { url },
-      tools: discoveredTools,
+      tools: toolNames,
+      toolDefinitions,
     });
 
     if (index) {
-      index.importFromMcp(tools);
+      index.importFromMcp(toolDefinitions, name);
     }
 
-    return discoveredTools;
+    return toolNames;
   }
 
   /**
@@ -174,10 +207,12 @@ export class UpstreamManager {
       throw new Error(`Upstream server '${serverName}' is not currently connected`);
     }
 
+    const upstreamToolName = this.sanitizedToOriginalName.get(toolName) || toolName;
+
     if (serverEntry.client) {
       // Execute via active Stdio MCP Client
       const result = await serverEntry.client.callTool({
-        name: toolName,
+        name: upstreamToolName,
         arguments: args,
       });
       return result;
@@ -192,7 +227,7 @@ export class UpstreamManager {
           jsonrpc: "2.0",
           id: Date.now(),
           method: "tools/call",
-          params: { name: toolName, arguments: args },
+          params: { name: upstreamToolName, arguments: args },
         }),
       });
 
@@ -242,12 +277,12 @@ export class UpstreamManager {
       }
 
       try {
-        const tools = await this.registerServer(serverName, serverConfig);
+        await this.registerServer(serverName, serverConfig);
         connectedCount++;
 
-        // If index is provided, register tools with provenance
-        if (index && serverEntryTools(this.servers.get(serverName), index, serverName)) {
-          // indexed
+        // If index is provided, register discovered tool schemas with sourceServer provenance
+        if (index) {
+          serverEntryTools(this.servers.get(serverName), index, serverName);
         }
       } catch (err: any) {
         console.warn(
@@ -278,6 +313,11 @@ export class UpstreamManager {
       if (this.toolToServerMap.get(t) === name) {
         this.toolToServerMap.delete(t);
       }
+      const safeName = t.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+      if (this.toolToServerMap.get(safeName) === name) {
+        this.toolToServerMap.delete(safeName);
+        this.sanitizedToOriginalName.delete(safeName);
+      }
     }
 
     this.servers.delete(name);
@@ -304,8 +344,9 @@ function serverEntryTools(
   entry: UpstreamServerEntry | undefined,
   index: SkillIndex,
   serverName: string,
-): boolean {
-  if (!entry) return false;
-  // If entry has a client with tools
-  return true;
+): number {
+  if (!entry || !entry.toolDefinitions || entry.toolDefinitions.length === 0) {
+    return 0;
+  }
+  return index.importFromMcp(entry.toolDefinitions, serverName);
 }

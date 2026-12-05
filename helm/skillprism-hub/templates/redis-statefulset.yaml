@@ -24,15 +24,22 @@ spec:
           image: "{{ .Values.redis.image.repository }}:{{ .Values.redis.image.tag }}"
           imagePullPolicy: {{ .Values.redis.image.pullPolicy }}
           command:
-            - redis-server
-            - "--requirepass"
-            - {{ .Values.redis.password | quote }}
-            - "--maxmemory"
-            - "3gb"
-            - "--maxmemory-policy"
-            - "allkeys-lru"
-            - "--appendonly"
-            - "yes"
+            - sh
+            - -c
+            - |
+              if [ -n "${REDIS_PASSWORD:-}" ]; then
+                exec redis-server --requirepass "$REDIS_PASSWORD" --maxmemory 3gb --maxmemory-policy allkeys-lru --appendonly yes
+              else
+                exec redis-server --maxmemory 3gb --maxmemory-policy allkeys-lru --appendonly yes
+              fi
+          {{- if or .Values.redis.auth.existingSecret .Values.redis.password }}
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.redis.auth.existingSecret | default (printf "%s-redis" (include "skillprism-hub.fullname" .)) }}
+                  key: {{ .Values.redis.auth.existingSecretPasswordKey | default "redis-password" }}
+          {{- end }}
           ports:
             - name: redis
               containerPort: 6379

@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+dist
+tests
+docs
+helm
+benchmarks
+coverage
+*.log
+*.tgz
+.env*
+.skillprism*

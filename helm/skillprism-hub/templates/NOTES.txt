@@ -1,0 +1,17 @@
+SkillPrism Hub ({{ .Chart.AppVersion }}) has been deployed.
+
+1. Service Endpoints:
+   - MCP JSON-RPC: http://{{ include "skillprism-hub.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}/mcp
+   - Health / Readiness: /healthz, /ready
+   - FinOps Metrics: /metrics (Prometheus) or /metrics?format=otlp (OTLP JSON)
+
+{{- if and .Values.redis.enabled (not .Values.redis.auth.existingSecret) (not .Values.redis.password) }}
+
+WARNING: Built-in Redis is enabled without authentication credentials!
+For production deployments, create a Kubernetes Secret and set:
+  --set redis.auth.existingSecret=<secret-name>
+  --set redis.auth.existingSecretPasswordKey=redis-password
+{{- else if .Values.redis.auth.existingSecret }}
+
+Redis authentication is configured via existing Secret: {{ .Values.redis.auth.existingSecret }}
+{{- end }}

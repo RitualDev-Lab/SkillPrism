@@ -1,7 +1,28 @@
-import { ContextCompactor } from "./compactor.js";
+import { ContextCompactor, type SemanticReceipt } from "./compactor.js";
+import type { FederatedSkillRegistry } from "./federation.js";
+import { FinOpsMetricsExporter } from "./finops-exporter.js";
 import type { JitHarness } from "./harness.js";
 import type { SkillIndex } from "./index-store.js";
+import { type TaintViolation, ToolCallTaintTracker } from "./taint-tracker.js";
+import type { TwoTierCache } from "./two-tier-cache.js";
 import type { UpstreamManager } from "./upstream.js";
+import { SKILLPRISM_VERSION } from "./version.js";
+
+export interface TaintAuditEvent {
+  direction: "argument" | "response";
+  toolName: string;
+  actionTaken: "blocked" | "sanitized";
+  violations: TaintViolation[];
+  timestamp: string;
+}
+
+export interface TaintGuardPolicy {
+  enabled?: boolean;
+  argumentAction?: "block" | "sanitize";
+  responseAction?: "sanitize" | "block";
+  webhookUrl?: string;
+  onViolation?: (event: TaintAuditEvent) => void;
+}
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -112,6 +133,19 @@ export class McpProtocolInterceptor {
   private notificationListeners: NotificationListener[] = [];
   private unsubscribeHarness?: () => void;
   private autoStepTurns = true;
+  private metricsExporter: FinOpsMetricsExporter = new FinOpsMetricsExporter();
+  private cache?: TwoTierCache<any>;
+  private federationRegistry?: FederatedSkillRegistry;
+  private taintGuardPolicy: Required<
+    Pick<TaintGuardPolicy, "enabled" | "argumentAction" | "responseAction">
+  > &
+    Omit<TaintGuardPolicy, "enabled" | "argumentAction" | "responseAction"> = {
+    enabled: true,
+    argumentAction: "block",
+    responseAction: "sanitize",
+  };
+  private taintListeners: Array<(event: TaintAuditEvent) => void> = [];
+  private taintAuditLog: TaintAuditEvent[] = [];
 
   constructor(
     harness: JitHarness,
@@ -236,7 +270,92 @@ export class McpProtocolInterceptor {
     return this.simulationMode;
   }
 
-  private formatToolResult(id: string | number, toolName: string, rawOutput: any): JsonRpcResponse {
+  public setMetricsExporter(exporter: FinOpsMetricsExporter): void {
+    this.metricsExporter = exporter;
+  }
+
+  public getMetricsExporter(): FinOpsMetricsExporter {
+    return this.metricsExporter;
+  }
+
+  public setCache(cache: TwoTierCache<any>): void {
+    this.cache = cache;
+    this.harness.setCache(cache);
+  }
+
+  public getCache(): TwoTierCache<any> | undefined {
+    return this.cache;
+  }
+
+  public setFederationRegistry(registry: FederatedSkillRegistry): void {
+    this.federationRegistry = registry;
+    this.harness.setFederationRegistry(registry);
+  }
+
+  public getFederationRegistry(): FederatedSkillRegistry | undefined {
+    return this.federationRegistry;
+  }
+
+  public setTaintGuardPolicy(policy: TaintGuardPolicy): void {
+    this.taintGuardPolicy = {
+      enabled: policy.enabled ?? this.taintGuardPolicy.enabled,
+      argumentAction: policy.argumentAction ?? this.taintGuardPolicy.argumentAction,
+      responseAction: policy.responseAction ?? this.taintGuardPolicy.responseAction,
+      webhookUrl: policy.webhookUrl ?? this.taintGuardPolicy.webhookUrl,
+      onViolation: policy.onViolation ?? this.taintGuardPolicy.onViolation,
+    };
+  }
+
+  public getTaintGuardPolicy(): TaintGuardPolicy {
+    return { ...this.taintGuardPolicy };
+  }
+
+  public onTaintViolation(listener: (event: TaintAuditEvent) => void): () => void {
+    this.taintListeners.push(listener);
+    return () => {
+      this.taintListeners = this.taintListeners.filter((l) => l !== listener);
+    };
+  }
+
+  public getTaintAuditLog(): TaintAuditEvent[] {
+    return [...this.taintAuditLog];
+  }
+
+  private emitTaintEvent(event: TaintAuditEvent): void {
+    this.taintAuditLog.push(event);
+    if (this.taintAuditLog.length > 500) {
+      this.taintAuditLog.shift();
+    }
+    if (this.taintGuardPolicy.onViolation) {
+      try {
+        this.taintGuardPolicy.onViolation(event);
+      } catch {
+        // Ignore callback errors
+      }
+    }
+    for (const listener of this.taintListeners) {
+      try {
+        listener(event);
+      } catch {
+        // Ignore listener errors
+      }
+    }
+    if (this.taintGuardPolicy.webhookUrl) {
+      fetch(this.taintGuardPolicy.webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(event),
+      }).catch(() => {
+        // Non-blocking SIEM/webhook alert delivery
+      });
+    }
+  }
+
+  private formatToolResult(
+    id: string | number,
+    toolName: string,
+    rawOutput: any,
+  ): { response: JsonRpcResponse; receipts: SemanticReceipt[]; tokensSaved: number } {
     // If output is already in standard MCP result format ({ content: [...], isError?: boolean })
     if (
       rawOutput &&
@@ -249,31 +368,143 @@ export class McpProtocolInterceptor {
           ? [{ type: "text", text: "Upstream tool reported an error" }]
           : [];
 
-      const { result } = this.compactor.compactMcpResult(toolName, {
+      const { result, receipts } = this.compactor.compactMcpResult(toolName, {
         ...rawOutput,
         content,
       });
+      const tokensSaved = receipts.reduce((sum, r) => sum + r.tokensSaved, 0);
 
       return {
-        jsonrpc: "2.0",
-        id,
-        result,
+        response: {
+          jsonrpc: "2.0",
+          id,
+          result,
+        },
+        receipts,
+        tokensSaved,
       };
     }
 
-    const { output } = this.compactor.compact(toolName, rawOutput);
+    const { output, receipt } = this.compactor.compact(toolName, rawOutput);
+    const receipts = receipt ? [receipt] : [];
+    const tokensSaved = receipt?.tokensSaved ?? 0;
+
     return {
-      jsonrpc: "2.0",
-      id,
-      result: {
-        content: [
-          {
-            type: "text",
-            text: typeof output === "string" ? output : JSON.stringify(output, null, 2),
-          },
-        ],
+      response: {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [
+            {
+              type: "text",
+              text: typeof output === "string" ? output : JSON.stringify(output, null, 2),
+            },
+          ],
+        },
       },
+      receipts,
+      tokensSaved,
     };
+  }
+
+  private async processToolExecutionOutput(
+    id: string | number,
+    toolName: string,
+    rawOutput: any,
+    startTimeMs: number,
+  ): Promise<JsonRpcResponse> {
+    let processedOutput = rawOutput;
+    let taintViolations: TaintViolation[] = [];
+
+    if (this.taintGuardPolicy.enabled) {
+      const resScan = ToolCallTaintTracker.scanValue(rawOutput);
+      if (!resScan.safe) {
+        taintViolations = resScan.violations;
+        const actionTaken =
+          this.taintGuardPolicy.responseAction === "block" ? "blocked" : "sanitized";
+        this.emitTaintEvent({
+          direction: "response",
+          toolName,
+          actionTaken,
+          violations: taintViolations,
+          timestamp: new Date().toISOString(),
+        });
+
+        if (this.taintGuardPolicy.responseAction === "block") {
+          if (this.autoStepTurns) this.harness.stepTurn();
+          return {
+            jsonrpc: "2.0",
+            id,
+            error: {
+              code: -32004,
+              message: `Taint Guard Block: Tool response from '${toolName}' contained unsafe payload (${taintViolations.map((v) => v.code).join(", ")}).`,
+              data: { violations: taintViolations },
+            },
+          };
+        }
+        processedOutput = resScan.sanitized;
+      }
+    }
+
+    const { response, receipts, tokensSaved } = this.formatToolResult(
+      id,
+      toolName,
+      processedOutput,
+    );
+
+    if (taintViolations.length > 0 && response.result && typeof response.result === "object") {
+      response.result._meta = {
+        ...(response.result._meta || {}),
+        taintFlagged: true,
+        violations: taintViolations,
+      };
+    }
+
+    // Mirror compacted receipt payloads to TwoTierCache (L1 + L2 Redis Sentinel) and Federation
+    for (const r of receipts) {
+      if (this.cache) {
+        const inspected = this.compactor.inspectReceipt(r.ref);
+        if (inspected.success) {
+          await this.cache.set(`receipt:${r.ref}`, inspected.data, 1800);
+        }
+      }
+      if (this.federationRegistry) {
+        await this.federationRegistry.shareReceipt(r);
+      }
+    }
+
+    // Record FinOps metrics & Federation benchmark
+    const latencyMs = Math.max(0.01, performance.now() - startTimeMs);
+    const rawStr =
+      typeof processedOutput === "string" ? processedOutput : JSON.stringify(processedOutput ?? "");
+    const rawPayloadTokens = Math.max(1, Math.ceil(Buffer.byteLength(rawStr, "utf8") / 3.8));
+    const compactedPayloadTokens = Math.max(1, rawPayloadTokens - tokensSaved);
+    const indexSchemaTokens = this.index.getStats().savedContextTokensEstimate;
+    const activeSchemaTokens = Math.min(
+      indexSchemaTokens,
+      Math.ceil(Buffer.byteLength(JSON.stringify(this.harness.getActiveTools()), "utf8") / 3.8),
+    );
+    const originalTokens = rawPayloadTokens + indexSchemaTokens;
+    const compactedTokens = Math.min(originalTokens, compactedPayloadTokens + activeSchemaTokens);
+
+    this.metricsExporter.recordTurn({
+      originalTokens,
+      compactedTokens,
+      cachedTokens: 0,
+      latencyMs,
+    });
+
+    if (this.federationRegistry) {
+      await this.federationRegistry.recordBenchmark(
+        toolName,
+        latencyMs,
+        !response.result?.isError,
+        tokensSaved,
+      );
+    }
+
+    if (this.autoStepTurns) this.harness.stepTurn();
+    return response;
   }
 
   /**
@@ -320,7 +551,7 @@ export class McpProtocolInterceptor {
             },
             serverInfo: {
               name: "SkillPrism Progressive JIT Gateway",
-              version: "1.2.3",
+              version: SKILLPRISM_VERSION,
             },
           },
         };
@@ -408,8 +639,30 @@ export class McpProtocolInterceptor {
         // Meta-tool 3: inspect_receipt
         if (toolName === "inspect_receipt") {
           const ref = toolArgs.ref;
-          const path = toolArgs.path;
-          const inspected = this.compactor.inspectReceipt(ref, path);
+          const queryPath = toolArgs.path;
+          let inspected: { success: boolean; data?: any; error?: string; source?: string } =
+            this.compactor.inspectReceipt(ref, queryPath);
+
+          if (!inspected.success && this.cache && ref) {
+            const cachedPayload = await this.cache.get(`receipt:${ref}`);
+            if (cachedPayload !== null) {
+              const resolved = queryPath
+                ? resolveReceiptSubpath(cachedPayload, queryPath)
+                : cachedPayload;
+              inspected = { success: true, data: resolved, source: "two-tier-cache" };
+            }
+          }
+
+          if (!inspected.success && this.federationRegistry && ref) {
+            const sharedReceipt = this.federationRegistry.getSharedReceipt(ref);
+            if (sharedReceipt) {
+              const resolved = queryPath
+                ? resolveReceiptSubpath(sharedReceipt, queryPath)
+                : sharedReceipt;
+              inspected = { success: true, data: resolved, source: "federated-registry" };
+            }
+          }
+
           return {
             jsonrpc: "2.0",
             id,
@@ -470,14 +723,49 @@ export class McpProtocolInterceptor {
         // Touch active skill sliding window if calling an active tool
         this.harness.touchSkill(toolName);
 
+        // Bidirectional Taint Guard: inspect incoming tool arguments before execution
+        let effectiveArgs = toolArgs;
+        if (this.taintGuardPolicy.enabled) {
+          const argScan = ToolCallTaintTracker.scanValue(toolArgs);
+          if (!argScan.safe) {
+            const actionTaken =
+              this.taintGuardPolicy.argumentAction === "sanitize" ? "sanitized" : "blocked";
+            this.emitTaintEvent({
+              direction: "argument",
+              toolName,
+              actionTaken,
+              violations: argScan.violations,
+              timestamp: new Date().toISOString(),
+            });
+
+            if (this.taintGuardPolicy.argumentAction === "sanitize") {
+              effectiveArgs = (argScan.sanitized as Record<string, any>) || {};
+            } else {
+              return {
+                jsonrpc: "2.0",
+                id,
+                error: {
+                  code: -32004,
+                  message: `Taint Guard Block: Tool arguments for '${toolName}' contain unsafe payload (${argScan.violations.map((v) => v.code).join(", ")}).`,
+                  data: { violations: argScan.violations },
+                },
+              };
+            }
+          }
+        }
+
+        const execStartMs = performance.now();
+
         // 1. Direct Upstream Executor
         if (this.upstreamExecutor) {
           try {
-            const rawOutput = await this.upstreamExecutor(toolName, toolArgs);
-            const response = this.formatToolResult(id, toolName, rawOutput);
-            if (this.autoStepTurns) this.harness.stepTurn();
-            return response;
+            const rawOutput = await this.upstreamExecutor(toolName, effectiveArgs);
+            return await this.processToolExecutionOutput(id, toolName, rawOutput, execStartMs);
           } catch (execErr: any) {
+            const latencyMs = Math.max(0.01, performance.now() - execStartMs);
+            if (this.federationRegistry) {
+              await this.federationRegistry.recordBenchmark(toolName, latencyMs, false, 0);
+            }
             if (this.autoStepTurns) this.harness.stepTurn();
             return {
               jsonrpc: "2.0",
@@ -500,13 +788,15 @@ export class McpProtocolInterceptor {
           try {
             const upstreamResult = await this.upstreamManager.callTool(
               toolName,
-              toolArgs,
+              effectiveArgs,
               skill.sourceServer,
             );
-            const response = this.formatToolResult(id, toolName, upstreamResult);
-            if (this.autoStepTurns) this.harness.stepTurn();
-            return response;
+            return await this.processToolExecutionOutput(id, toolName, upstreamResult, execStartMs);
           } catch (upstreamErr: any) {
+            const latencyMs = Math.max(0.01, performance.now() - execStartMs);
+            if (this.federationRegistry) {
+              await this.federationRegistry.recordBenchmark(toolName, latencyMs, false, 0);
+            }
             if (this.autoStepTurns) this.harness.stepTurn();
             return {
               jsonrpc: "2.0",
@@ -539,7 +829,7 @@ export class McpProtocolInterceptor {
                       status: "simulated",
                       dryRun: true,
                       skill: toolName,
-                      inputs: toolArgs,
+                      inputs: effectiveArgs,
                       timestamp: new Date().toISOString(),
                       notice:
                         "Simulated execution (--dry-run-simulation is enabled). No upstream server was invoked.",
@@ -719,4 +1009,21 @@ export class McpProtocolInterceptor {
       };
     }
   }
+}
+
+function resolveReceiptSubpath(obj: any, queryPath: string): any {
+  const keys = queryPath
+    .replace(/\[(\d+)\]/g, ".$1")
+    .split(".")
+    .filter(Boolean);
+  let current = obj;
+  for (const key of keys) {
+    if (current === undefined || current === null) break;
+    if (Array.isArray(current) && (key === "count" || key === "total")) {
+      current = current.length;
+    } else {
+      current = current[key];
+    }
+  }
+  return current;
 }
