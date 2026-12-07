@@ -178,7 +178,7 @@ describe("Phase 3: Ephemeral Schema Injection & MCP Protocol Interceptor Suite",
       params: { protocolVersion: "2025-03-26" },
     });
     assert.equal(initRes.result.protocolVersion, "2025-03-26");
-    assert.equal(initRes.result.serverInfo.version, "1.2.4");
+    assert.equal(initRes.result.serverInfo.version, "1.2.5");
   });
 
   test("tools/list returns valid MCP JSON Schema format (type: 'object', properties, required)", async () => {
