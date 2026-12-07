@@ -11,7 +11,7 @@ function loadPackageVersion(): string {
   } catch {
     // Fallback if package.json is unavailable in an isolated bundle
   }
-  return "1.2.4";
+  return "1.2.5";
 }
 
 export const SKILLPRISM_VERSION: string = loadPackageVersion();
