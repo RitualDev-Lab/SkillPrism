@@ -56,7 +56,7 @@ When autonomous coding agents (Claude Code, Cursor, Windsurf, Antigravity) conne
 
 ---
 
-## 💡 The Solution: SkillPrism Progressive JIT Disclosure
+## ✨ Features: SkillPrism Progressive JIT Disclosure
 
 SkillPrism moves the entire tool catalog **outside the LLM context**:
 1. **Zero-State (~199 tokens)**: The agent prompt starts with only two meta-tools: `search_skills` and `load_skill`.
@@ -82,7 +82,7 @@ Run `claude mcp add skillprism -- npx -y @ritualdev-lab/skillprism proxy --stdio
 
 ---
 
-## Why SkillPrism vs Monolithic Schema Preloading & Vector-Only RAG?
+## ⚖️ Comparison: SkillPrism vs Monolithic Schema Preloading & Vector-Only RAG
 
 | Metric / Capability | SkillPrism (`@ritualdev-lab/skillprism`) | Monolithic MCP Schema Preloading | Vector-Only Tool RAG |
 | :--- | :---: | :---: | :---: |
@@ -139,7 +139,7 @@ console.log(matches[0].disclosureSnippet);
 
 ---
 
-## 🛠️ Client Integration Adapters
+## ⚙️ Configuration & Client Integration Adapters
 
 Connect SkillPrism as a transparent MCP server to eliminate tool prompt bloat in your favorite AI coding agent:
 
