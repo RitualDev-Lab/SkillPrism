@@ -2,7 +2,7 @@
   "name": "@ritualdev-lab/skillprism",
   "version": "1.2.5",
   "mcpName": "io.github.RitualDev-Lab/skillprism",
-  "description": "Progressive Skill Disclosure & Context Compaction Engine for Autonomous AI Coding Agents",
+  "description": "Progressive JIT skill disclosure & MCP proxy cutting AI agent token bloat 97%+ with BPE receipts.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -24,9 +24,12 @@
   },
   "keywords": [
     "ai-agent-security",
+    "mcp",
     "mcp-server",
+    "model-context-protocol",
     "sandbox",
     "developer-tools",
+    "claude-code",
     "cursor-ide",
     "windsurf-ai",
     "llm-security",
@@ -34,8 +37,7 @@
     "context-window",
     "token-optimization",
     "progressive-disclosure",
-    "context-compaction",
-    "semantic-receipts"
+    "context-compaction"
   ],
   "author": "RitualDev Lab (https://github.com/RitualDev-Lab)",
   "license": "Apache-2.0",
