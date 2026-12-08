@@ -6,28 +6,27 @@ on:
   issues:
     types: [opened]
 
-permissions: read-all
+permissions: {}
 
 jobs:
-  welcome-contributor:
-    name: Welcome Contributor & Triage
+  welcome-pr:
+    name: Welcome Pull Request Contributor
+    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
-      issues: write
     steps:
       - name: Welcome Pull Request Contributor
-        if: github.event_name == 'pull_request_target'
-        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const pr = context.payload.pull_request;
-            const author = pr.user.login;
-            const isBot = pr.user.type === 'Bot';
-            if (isBot) return;
+            if (!pr || pr.user?.type === 'Bot') return;
+            const safeAuthor = String(pr.user?.login || '').replace(/[^a-zA-Z0-9-]/g, '');
+            if (!safeAuthor) return;
 
             const welcomeBody = [
-              `### 👋 Thanks for opening this Pull Request, @${author}!`,
+              `### 👋 Thanks for opening this Pull Request, @${safeAuthor}!`,
               '',
               'Thank you for contributing to **SkillPrism**! 🚀',
               '',
@@ -46,18 +45,24 @@ jobs:
               body: welcomeBody
             });
 
+  welcome-issue:
+    name: Welcome Issue Author
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
       - name: Welcome Issue Author
-        if: github.event_name == 'issues'
-        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const issue = context.payload.issue;
-            const author = issue.user.login;
-            const isBot = issue.user.type === 'Bot';
-            if (isBot) return;
+            if (!issue || issue.user?.type === 'Bot') return;
+            const safeAuthor = String(issue.user?.login || '').replace(/[^a-zA-Z0-9-]/g, '');
+            if (!safeAuthor) return;
 
             const welcomeBody = [
-              `### 👋 Thanks for reporting this issue, @${author}!`,
+              `### 👋 Thanks for reporting this issue, @${safeAuthor}!`,
               '',
               'We appreciate your feedback and help in making **SkillPrism** better. 💎',
               '',
