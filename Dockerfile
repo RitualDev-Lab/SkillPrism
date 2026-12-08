@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22-alpine AS builder
+FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS builder
 WORKDIR /app
 
-RUN npm install -g pnpm@9.15.9
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
@@ -12,7 +12,7 @@ COPY tsconfig.json tsup.config.ts ./
 COPY src ./src
 RUN pnpm run build && pnpm prune --prod --ignore-scripts
 
-FROM node:22-alpine AS runtime
+FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production \
