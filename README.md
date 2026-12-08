@@ -17,6 +17,26 @@
 npx -y @ritualdev-lab/skillprism benchmark
 ```
 
+```bash
+# Or with pnpm dlx:
+pnpm dlx @ritualdev-lab/skillprism proxy --stdio
+```
+
+<p align="center">
+  <img src="assets/demo.gif" alt="SkillPrism Live Terminal Demo" width="820" />
+</p>
+
+> 7-second terminal demo (see [`assets/demo.tape`](assets/demo.tape)): live `skillprism benchmark` showing `97.3%` upfront token reduction.
+
+### Hard Benchmarks: Before vs After (`gpt-tokenizer` `cl100k_base`)
+
+| Benchmark Scenario | Without `SkillPrism` | With `SkillPrism` | Measured Savings |
+| :--- | :---: | :---: | :---: |
+| **100-Tool Upfront System Prompt** | `~11,989 tokens` preloaded | **`~326 tokens` (3 meta-tools)** | **`-97.3%` upfront tokens** |
+| **5-Turn Task Trajectory (50 tools)** | `~10,500 cumulative tokens` | **`~2,150 cumulative tokens`** | **`-79.5%` net tokens (`4.88x` headroom)** |
+| **Tool Discovery & Heavy Payloads** | Linear scan + raw payloads | **Hybrid BM25 (`< 0.3ms`) + receipts** | **`91.0%` payload compaction** |
+
+
 ```mermaid
 flowchart LR
     A["LLM Agent (Claude / Cursor)"] -->|"~326 tokens (search + load + inspect stubs)"| B["SkillPrism MCP Proxy"]
