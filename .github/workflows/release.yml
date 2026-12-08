@@ -136,7 +136,13 @@ jobs:
           cache: "pnpm"
 
       - name: Install dependencies, build & verify before publish
-        run: pnpm install --frozen-lockfile && pnpm run build && pnpm test
+        run: |
+          pnpm install --frozen-lockfile && pnpm run build && pnpm test
+          mkdir -p /tmp/skillprism-tarballs /tmp/skillprism-verify
+          pnpm pack --pack-destination /tmp/skillprism-tarballs
+          npm install --prefix /tmp/skillprism-verify /tmp/skillprism-tarballs/*.tgz --ignore-scripts --no-audit --no-fund
+          /tmp/skillprism-verify/node_modules/.bin/skillprism --help >/dev/null
+          node --input-type=module -e 'import("/tmp/skillprism-verify/node_modules/@ritualdev-lab/skillprism/dist/index.js").then((m) => { if (!m) throw new Error("Empty export"); })'
 
       - name: Download Build Artifacts
         uses: actions/download-artifact@cc203385981b70ca67e1cc392babf9cc229d5806 # v4.1.9
