@@ -1,6 +1,6 @@
 {
   "name": "@ritualdev-lab/skillprism",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "mcpName": "io.github.RitualDev-Lab/skillprism",
   "description": "Progressive JIT skill disclosure & MCP proxy cutting AI agent token bloat 97%+ with BPE receipts.",
   "type": "module",
