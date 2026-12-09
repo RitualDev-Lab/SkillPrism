@@ -9,17 +9,17 @@
 [![IDE Extension](https://img.shields.io/badge/Open_VSX-Ritual_Agent_Defense-blue.svg?style=flat-square)](https://open-vsx.org/extension/ritualdev-lab/ritual-agent-defense)
 <a href="https://github.com/RitualDev-Lab/SkillPrism/actions/workflows/test.yml"><img src="https://github.com/RitualDev-Lab/SkillPrism/actions/workflows/test.yml/badge.svg" alt="CI Tests" /></a>
 [![Sponsor on Dodo Payments](https://img.shields.io/badge/Sponsor-Dodo%20Payments-8b5cf6?style=flat-square&logo=shield&logoColor=white)](https://checkout.dodopayments.com/buy/pdt_0NpjONGugY5QkrFDUaPva)
-[![Secured by AgentShield](https://img.shields.io/badge/Secured%20by-AgentShield%20Zero--Leak-8b5cf6?logo=shield&logoColor=white&style=flat-square)](https://ritualdev.in/agentshield)
+[![Secured by AgentShield](https://img.shields.io/badge/Secured%20by-AgentShield%20Redaction-8b5cf6?logo=shield&logoColor=white&style=flat-square)](https://ritualdev.in/agentshield/)
 [![Glama MCP](https://img.shields.io/badge/Glama-MCP_Server-8b5cf6?style=flat-square)](https://glama.ai/mcp/servers/@RitualDev-Lab/skillprism)
 
-```bash
-# 1-command try: benchmark 97.3% upfront prompt bloat reduction & launch MCP stdio proxy
-npx -y @ritualdev-lab/skillprism benchmark
-```
+- **Supported Runtimes & Platforms:** Node.js `>= 20.0.0` on Linux, macOS, and Windows (optional Redis `>= 7` / PostgreSQL for shared team caches).
+- **Run vs Install:** Benchmark or run as an MCP proxy without installing (`npx -y @ritualdev-lab/skillprism ...`), install globally (`npm install -g @ritualdev-lab/skillprism`), or embed (`npm install @ritualdev-lab/skillprism`).
+- **Minimal MCP Config (`~/.cursor/mcp.json`):** `{ "mcpServers": { "skillprism": { "command": "npx", "args": ["-y", "@ritualdev-lab/skillprism", "proxy", "--stdio"] } } }`
 
 ```bash
-# Or with pnpm dlx:
-pnpm dlx @ritualdev-lab/skillprism proxy --stdio
+# Run sample disclosure benchmark (`cl100k_base`)
+npx -y @ritualdev-lab/skillprism benchmark
+# Expected output: 100 tools preloaded -> 3 meta-tools (~326 tokens vs ~11,989 upfront)
 ```
 
 <p align="center">
