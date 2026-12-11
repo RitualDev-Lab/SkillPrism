@@ -15,6 +15,7 @@
 - **Supported Runtimes & Platforms:** Node.js `>= 20.0.0` on Linux, macOS, and Windows (optional Redis `>= 7` / PostgreSQL for shared team caches).
 - **Run vs Install:** Benchmark or run as an MCP proxy without installing (`npx -y @ritualdev-lab/skillprism ...`), install globally (`npm install -g @ritualdev-lab/skillprism`), or embed (`npm install @ritualdev-lab/skillprism`).
 - **Minimal MCP Config (`~/.cursor/mcp.json`):** `{ "mcpServers": { "skillprism": { "command": "npx", "args": ["-y", "@ritualdev-lab/skillprism", "proxy", "--stdio"] } } }`
+- **Embeddings (optional):** semantic ranking can use a local ONNX transformer (`@xenova/transformers`, `Xenova/all-MiniLM-L6-v2`) when installed as an *optional peer dependency* (`npm i @xenova/transformers`). It is dynamically imported and never required at startup — without it SkillPrism transparently falls back to the built-in FastText/BM25 ranking, zero-network either way.
 
 ```bash
 # Run sample disclosure benchmark (`cl100k_base`)
