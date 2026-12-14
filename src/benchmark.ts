@@ -227,3 +227,159 @@ export class BenchmarkEngine {
     };
   }
 }
+
+export const SAMPLE_SKILLS: SkillDefinition[] = [
+  {
+    id: "postgres_query",
+    name: "PostgreSQL Query Exec",
+    summary: "Executes parameterized read queries against production PostgreSQL clusters",
+    description:
+      "Performs read-only SQL queries with built-in connection pooling and PII redaction.",
+    category: "database",
+    tags: ["sql", "postgres", "db", "database", "query"],
+    permissions: ["db:read"],
+    parameters: [
+      { name: "sql", type: "string", description: "The SQL statement", required: true },
+      { name: "params", type: "array", description: "Query bind variables" },
+    ],
+  },
+  {
+    id: "aws_s3_upload",
+    name: "AWS S3 File Upload",
+    summary: "Uploads binary files and objects directly to S3 buckets",
+    description: "Streams local files or raw buffers to Amazon S3 with SSE-S3 encryption.",
+    category: "cloud",
+    tags: ["aws", "s3", "storage", "cloud", "upload", "bucket"],
+    permissions: ["s3:put"],
+    parameters: [
+      { name: "bucket", type: "string", description: "Target S3 bucket name", required: true },
+      { name: "key", type: "string", description: "Object destination key", required: true },
+      { name: "filePath", type: "string", description: "Source local file path", required: true },
+    ],
+  },
+  {
+    id: "kubernetes_inspect_pods",
+    name: "Kubernetes Pods Inspector",
+    summary: "Lists running pods, status, and restarts across Kubernetes namespaces",
+    description: "Connects to active kubeconfig and returns pods with health status.",
+    category: "devops",
+    tags: ["k8s", "kubernetes", "devops", "pods", "containers"],
+    permissions: ["k8s:read"],
+    parameters: [
+      { name: "namespace", type: "string", description: "K8s namespace (default: default)" },
+      { name: "limit", type: "number", description: "Max pods to return" },
+    ],
+  },
+  {
+    id: "stripe_charge_customer",
+    name: "Stripe Payment Processor",
+    summary: "Creates payment intents and charges customers via Stripe API",
+    description: "Generates idempotent payment intents and processes customer credit cards.",
+    category: "api",
+    tags: ["stripe", "payment", "billing", "credit-card", "charge"],
+    permissions: ["stripe:write"],
+    parameters: [
+      { name: "amount", type: "number", description: "Amount in cents", required: true },
+      { name: "currency", type: "string", description: "3-letter currency code", required: true },
+      { name: "customerId", type: "string", description: "Stripe customer ID", required: true },
+    ],
+  },
+];
+
+/**
+ * Generates a deterministic enterprise-scale sample catalog for zero-config benchmarking.
+ */
+export function createSampleBenchmarkCatalog(totalTools = 100): SkillDefinition[] {
+  const catalog: SkillDefinition[] = [...SAMPLE_SKILLS];
+  const categories = ["database", "cloud", "devops", "api", "security", "analytics", "ai"];
+  for (let i = SAMPLE_SKILLS.length + 1; i <= totalTools; i++) {
+    const cat = categories[i % categories.length] as any;
+    catalog.push({
+      id: `tool_${i}`,
+      name: `Enterprise Service Tool ${i}`,
+      summary: `Performs automated enterprise operations on subsystem ${i} with strict validation and metrics`,
+      description: `Enterprise grade tool ${i} connecting to corporate API endpoints with OAuth2 authentication and payload validation`,
+      category: cat,
+      tags: [cat, `service_${i}`, "enterprise", "integration"],
+      permissions: [`${cat}:exec`],
+      parameters: [
+        {
+          name: "targetId",
+          type: "string",
+          description: "Identifier of the target entity",
+          required: true,
+        },
+        { name: "options", type: "object", description: "Execution configuration payload" },
+        {
+          name: "dryRun",
+          type: "boolean",
+          description: "Simulate action without persisting changes",
+        },
+      ],
+    });
+  }
+  return catalog;
+}
+
+export interface BenchmarkMarkdownOptions {
+  version?: string;
+  sample?: boolean;
+}
+
+/**
+ * Formats a zero-state BPE benchmark comparison as a shareable Markdown receipt.
+ */
+export function formatBenchmarkMarkdown(
+  metrics: BenchmarkMetrics,
+  options: BenchmarkMarkdownOptions = {},
+): string {
+  const scopeLabel = options.sample ? "sample enterprise tools" : "enterprise tools";
+  const versionSuffix = options.version ? ` (skillprism v${options.version})` : "";
+
+  return [
+    "### 💎 SkillPrism BPE Token Savings Receipt (`cl100k_base`)",
+    "",
+    "| Metric | Without SkillPrism | With SkillPrism | Measured Impact |",
+    "| :--- | ---: | ---: | ---: |",
+    `| **Catalog Size** | ${metrics.catalogSize} tools | 3 JIT meta-tools | Zero-state startup |`,
+    `| **Upfront System Prompt** | ~${metrics.unoptimizedZeroStateTokens.toLocaleString("en-US")} tokens | **~${metrics.skillPrismZeroStateTokens.toLocaleString("en-US")} tokens** | **-${metrics.tokenSavingsPercentage}% upfront tokens** |`,
+    `| **Search Latency (BM25)** | — | **${metrics.searchLatencyMs} ms** | Sub-millisecond lookup |`,
+    `| **Heavy Payload Compaction** | Raw JSON | Semantic receipt | **${metrics.averageExecutionCompactionSavingsPercent}% payload reduction** |`,
+    "",
+    `> Measured locally with \`gpt-tokenizer\` (\`cl100k_base\`) on ${metrics.catalogSize} ${scopeLabel}${versionSuffix}.`,
+    "",
+    "**Next step:** Wire SkillPrism non-destructively into Cursor or Claude Code:",
+    "```bash",
+    "npx -y @ritualdev-lab/skillprism init",
+    "```",
+  ].join("\n");
+}
+
+/**
+ * Formats a multi-turn task trajectory benchmark as a shareable Markdown receipt.
+ */
+export function formatTrajectoryMarkdown(
+  trajectory: TaskTrajectoryMetrics,
+  options: BenchmarkMarkdownOptions = {},
+): string {
+  const scopeLabel = options.sample ? "sample enterprise tools" : "enterprise tools";
+  const versionSuffix = options.version ? ` (skillprism v${options.version})` : "";
+
+  return [
+    "### 💎 SkillPrism Multi-Turn BPE Trajectory Receipt (`cl100k_base`)",
+    "",
+    "| Metric | Monolithic Preload | SkillPrism JIT | Measured Impact |",
+    "| :--- | ---: | ---: | ---: |",
+    `| **Catalog Size** | ${trajectory.catalogSize} tools | 3 meta-tools + JIT schema | ${trajectory.totalTurns} turns (${(trajectory.taskSuccessRate * 100).toFixed(0)}% task success) |`,
+    `| **Cumulative Tokens** | ~${trajectory.monolithicTotalTokens.toLocaleString("en-US")} tokens | **~${trajectory.skillPrismTotalTokens.toLocaleString("en-US")} tokens** | **-${trajectory.netTokenSavingsPercent}% net tokens (${trajectory.tokenEfficiencyMultiplier}x efficiency)** |`,
+    `| **Zero-State Meta-Tools** | ~${trajectory.monolithicSchemaTokensPerTurn.toLocaleString("en-US")} tokens/turn | **~${trajectory.skillPrismZeroStateTokens.toLocaleString("en-US")} tokens** | Ephemeral TTL pruning |`,
+    `| **Payload Compaction** | ~${trajectory.monolithicRawPayloadTokens.toLocaleString("en-US")} tokens raw | **~${trajectory.skillPrismCompactedPayloadTokens.toLocaleString("en-US")} tokens receipt** | Semantic receipt vault |`,
+    "",
+    `> Measured locally with \`gpt-tokenizer\` (\`cl100k_base\`) across ${trajectory.totalTurns} turns on ${trajectory.catalogSize} ${scopeLabel}${versionSuffix}.`,
+    "",
+    "**Next step:** Wire SkillPrism non-destructively into Cursor or Claude Code:",
+    "```bash",
+    "npx -y @ritualdev-lab/skillprism init",
+    "```",
+  ].join("\n");
+}

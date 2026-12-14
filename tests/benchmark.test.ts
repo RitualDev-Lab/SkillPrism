@@ -1,9 +1,21 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
 import test, { describe } from "node:test";
-import { BenchmarkEngine } from "../src/benchmark.js";
+import { promisify } from "node:util";
+import {
+  BenchmarkEngine,
+  createSampleBenchmarkCatalog,
+  formatBenchmarkMarkdown,
+  formatTrajectoryMarkdown,
+} from "../src/benchmark.js";
 import { DevShelfSync } from "../src/devshelf-sync.js";
 import { SkillIndex } from "../src/index-store.js";
 import type { SkillDefinition } from "../src/types.js";
+
+const execFileAsync = promisify(execFile);
 
 describe("Phase 5: CLI, Benchmarking Suite & DevShelf Dogfooding Suite", () => {
   const catalog: SkillDefinition[] = [
@@ -121,5 +133,68 @@ describe("Phase 5: CLI, Benchmarking Suite & DevShelf Dogfooding Suite", () => {
     assert.ok(result.totalSynced >= 5); // Fallback seed catalog has 5 items
     assert.ok(index.get("devshelf_supabase"));
     assert.ok(index.get("devshelf_agentshield"));
+  });
+
+  test("formatBenchmarkMarkdown and formatTrajectoryMarkdown produce shareable BPE receipts with CTA", async () => {
+    const sampleCatalog = createSampleBenchmarkCatalog(100);
+    assert.equal(sampleCatalog.length, 100);
+
+    const metrics = BenchmarkEngine.runComparison(sampleCatalog);
+    const md = formatBenchmarkMarkdown(metrics, { version: "1.2.6", sample: true });
+    assert.match(md, /SkillPrism BPE Token Savings Receipt/);
+    assert.match(md, /cl100k_base/);
+    assert.match(md, /\| Metric \| Without SkillPrism \| With SkillPrism \| Measured Impact \|/);
+    assert.match(md, /npx -y @ritualdev-lab\/skillprism init/);
+
+    const trajectory = await BenchmarkEngine.runTrajectoryBenchmark(sampleCatalog);
+    const trajMd = formatTrajectoryMarkdown(trajectory, { version: "1.2.6", sample: true });
+    assert.match(trajMd, /SkillPrism Multi-Turn BPE Trajectory Receipt/);
+    assert.match(trajMd, /npx -y @ritualdev-lab\/skillprism init/);
+  });
+
+  test("CLI benchmark --sample and demo --markdown work zero-config and emit receipt + CTA", async () => {
+    const tsxCli = path.resolve(process.cwd(), "node_modules/tsx/dist/cli.mjs");
+    const cliEntry = path.resolve(process.cwd(), "src/cli.ts");
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "sp-bench-cli-"));
+
+    try {
+      const demoRes = await execFileAsync(
+        process.execPath,
+        [tsxCli, cliEntry, "demo", "--markdown"],
+        {
+          cwd: tmpDir,
+        },
+      );
+      assert.match(demoRes.stdout, /^### 💎 SkillPrism BPE Token Savings Receipt/);
+      assert.match(demoRes.stdout, /cl100k_base/);
+      assert.match(demoRes.stdout, /npx -y @ritualdev-lab\/skillprism init/);
+      assert.ok(!demoRes.stdout.includes("Loaded "));
+
+      const benchRes = await execFileAsync(
+        process.execPath,
+        [tsxCli, cliEntry, "benchmark", "--sample", "--markdown"],
+        { cwd: tmpDir },
+      );
+      assert.match(benchRes.stdout, /### 💎 SkillPrism BPE Token Savings Receipt/);
+      assert.match(benchRes.stdout, /npx -y @ritualdev-lab\/skillprism init/);
+
+      const benchTextRes = await execFileAsync(
+        process.execPath,
+        [tsxCli, cliEntry, "benchmark", "--sample"],
+        { cwd: tmpDir },
+      );
+      assert.match(benchTextRes.stdout, /Upfront Token Savings:/);
+      assert.match(benchTextRes.stdout, /npx -y @ritualdev-lab\/skillprism init/);
+
+      const trajRes = await execFileAsync(
+        process.execPath,
+        [tsxCli, cliEntry, "demo", "--trajectory", "--markdown"],
+        { cwd: tmpDir },
+      );
+      assert.match(trajRes.stdout, /### 💎 SkillPrism Multi-Turn BPE Trajectory Receipt/);
+      assert.match(trajRes.stdout, /npx -y @ritualdev-lab\/skillprism init/);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });
