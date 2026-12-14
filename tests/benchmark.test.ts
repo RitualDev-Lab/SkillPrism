@@ -140,14 +140,14 @@ describe("Phase 5: CLI, Benchmarking Suite & DevShelf Dogfooding Suite", () => {
     assert.equal(sampleCatalog.length, 100);
 
     const metrics = BenchmarkEngine.runComparison(sampleCatalog);
-    const md = formatBenchmarkMarkdown(metrics, { version: "1.2.6", sample: true });
+    const md = formatBenchmarkMarkdown(metrics, { version: "1.2.7", sample: true });
     assert.match(md, /SkillPrism BPE Token Savings Receipt/);
     assert.match(md, /cl100k_base/);
     assert.match(md, /\| Metric \| Without SkillPrism \| With SkillPrism \| Measured Impact \|/);
     assert.match(md, /npx -y @ritualdev-lab\/skillprism init/);
 
     const trajectory = await BenchmarkEngine.runTrajectoryBenchmark(sampleCatalog);
-    const trajMd = formatTrajectoryMarkdown(trajectory, { version: "1.2.6", sample: true });
+    const trajMd = formatTrajectoryMarkdown(trajectory, { version: "1.2.7", sample: true });
     assert.match(trajMd, /SkillPrism Multi-Turn BPE Trajectory Receipt/);
     assert.match(trajMd, /npx -y @ritualdev-lab\/skillprism init/);
   });
