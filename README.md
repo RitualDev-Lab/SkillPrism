@@ -18,9 +18,12 @@
 - **Embeddings (optional):** semantic ranking can use a local ONNX transformer (`@xenova/transformers`, `Xenova/all-MiniLM-L6-v2`) when installed as an *optional peer dependency* (`npm i @xenova/transformers`). It is dynamically imported and never required at startup — without it SkillPrism transparently falls back to the built-in FastText/BM25 ranking, zero-network either way.
 
 ```bash
-# Run sample disclosure benchmark (`cl100k_base`)
-npx -y @ritualdev-lab/skillprism benchmark
-# Expected output: 100 tools preloaded -> 3 meta-tools (~326 tokens vs ~11,989 upfront)
+# Run zero-config sample BPE benchmark or print a shareable Markdown receipt (`cl100k_base`)
+npx -y @ritualdev-lab/skillprism benchmark --sample
+npx -y @ritualdev-lab/skillprism demo --markdown
+
+# Wire SkillPrism non-destructively into Cursor or Claude Code
+npx -y @ritualdev-lab/skillprism init
 ```
 
 <p align="center">

@@ -50,6 +50,7 @@
     "dev": "tsup --watch",
     "test": "tsx --test",
     "benchmark": "tsx src/cli.ts benchmark",
+    "verify:pack": "npm run build && npm test && npm pack --dry-run",
     "prepublishOnly": "npm run build && npm test && npm pack --dry-run",
     "lint": "biome lint .",
     "format": "biome format --write ."
