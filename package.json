@@ -1,15 +1,54 @@
 {
   "name": "@ritualdev-lab/skillprism",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "mcpName": "io.github.RitualDev-Lab/skillprism",
   "description": "Progressive JIT skill disclosure & MCP proxy cutting AI agent token bloat 97%+ with BPE receipts.",
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./sdk": {
+      "types": "./dist/sdk.d.ts",
+      "import": "./dist/sdk.js"
+    },
+    "./compactor": {
+      "types": "./dist/compactor.d.ts",
+      "import": "./dist/compactor.js"
+    },
+    "./budget": {
+      "types": "./dist/budget.d.ts",
+      "import": "./dist/budget.js"
+    },
+    "./guard": {
+      "types": "./dist/guard.d.ts",
+      "import": "./dist/guard.js"
+    },
+    "./bm25": {
+      "types": "./dist/bm25.d.ts",
+      "import": "./dist/bm25.js"
+    },
+    "./harness": {
+      "types": "./dist/harness.d.ts",
+      "import": "./dist/harness.js"
+    },
+    "./interceptor": {
+      "types": "./dist/interceptor.d.ts",
+      "import": "./dist/interceptor.js"
+    },
+    "./cache": {
+      "types": "./dist/cache.d.ts",
+      "import": "./dist/cache.js"
+    }
+  },
   "bin": {
     "skillprism": "dist/cli.js"
   },
-  "files": ["dist", "README.md", "LICENSE", "SKILL.md", "action.yml"],
+  "files": ["dist", "README.md", "LICENSE", "SKILL.md", "action.yml", "docs/api.md"],
   "engines": {
     "node": ">=20.0.0"
   },

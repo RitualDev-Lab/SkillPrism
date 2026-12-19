@@ -3,6 +3,7 @@ import test, { describe } from "node:test";
 import { JitHarness } from "../src/harness.js";
 import { SkillIndex } from "../src/index-store.js";
 import { McpProtocolInterceptor } from "../src/interceptor.js";
+import { SKILLPRISM_VERSION } from "../src/version.js";
 
 describe("Phase 3: Ephemeral Schema Injection & MCP Protocol Interceptor Suite", () => {
   function setupTestEnvironment() {
@@ -178,7 +179,7 @@ describe("Phase 3: Ephemeral Schema Injection & MCP Protocol Interceptor Suite",
       params: { protocolVersion: "2025-03-26" },
     });
     assert.equal(initRes.result.protocolVersion, "2025-03-26");
-    assert.equal(initRes.result.serverInfo.version, "1.2.7");
+    assert.equal(initRes.result.serverInfo.version, SKILLPRISM_VERSION);
   });
 
   test("tools/list returns valid MCP JSON Schema format (type: 'object', properties, required)", async () => {
