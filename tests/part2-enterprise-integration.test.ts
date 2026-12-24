@@ -342,12 +342,17 @@ describe("Part 2 P0/P2 Integration: Upstream Provenance, Runtime Taint Guard, He
     await proxy.startHttp({ port: 0, metricsExporter: exporter });
     const addr = proxy.getAddress();
     assert.ok(addr);
+    const authToken = proxy.getAuthToken();
+    assert.ok(authToken);
     const baseUrl = `http://127.0.0.1:${addr.port}`;
 
     try {
       await fetch(`${baseUrl}/mcp`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`,
+        },
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: 1,
@@ -358,7 +363,10 @@ describe("Part 2 P0/P2 Integration: Upstream Provenance, Runtime Taint Guard, He
 
       await fetch(`${baseUrl}/mcp`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`,
+        },
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: 2,
@@ -367,7 +375,9 @@ describe("Part 2 P0/P2 Integration: Upstream Provenance, Runtime Taint Guard, He
         }),
       });
 
-      const promRes = await fetch(`${baseUrl}/metrics`);
+      const promRes = await fetch(`${baseUrl}/metrics`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       assert.equal(promRes.status, 200);
       assert.match(promRes.headers.get("content-type") || "", /text\/plain/);
       const promText = await promRes.text();
@@ -381,7 +391,9 @@ describe("Part 2 P0/P2 Integration: Upstream Provenance, Runtime Taint Guard, He
       assert.ok(snap.tokensSavedTotal > 1000);
       assert.ok(snap.compactionRatio > 0.5);
 
-      const otlpRes = await fetch(`${baseUrl}/metrics?format=otlp`);
+      const otlpRes = await fetch(`${baseUrl}/metrics?format=otlp`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       assert.equal(otlpRes.status, 200);
       const otlpJson = await otlpRes.json();
       assert.equal(otlpJson.resourceMetrics[0].scopeMetrics[0].scope.name, "skillprism.finops");

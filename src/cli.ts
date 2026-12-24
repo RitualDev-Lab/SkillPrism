@@ -480,6 +480,11 @@ async function main() {
         ...(federationRegistry ? { federationRegistry } : {}),
         ...(taintWebhookUrl ? { taintGuard: { webhookUrl: taintWebhookUrl } } : {}),
       });
+      if (!authToken) {
+        console.log(
+          `🔒 Generated ephemeral HTTP Bearer token (override with --auth-token or SKILLPRISM_AUTH_TOKEN): ${proxy.getAuthToken()}`,
+        );
+      }
     }
   } else if (command === "graph" || command === "visualize") {
     const { buildVisualGraphData, exportGraphVisualizerFile } = await import(

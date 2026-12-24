@@ -343,8 +343,12 @@ rl.on("line", (line) => {
       await proxy.startHttp({ port: 0, host: "127.0.0.1", metricsExporter: exporter });
       const addr = proxy.getAddress();
       assert.ok(addr?.port);
+      const authToken = proxy.getAuthToken();
+      assert.ok(authToken);
 
-      const res = await fetch(`http://127.0.0.1:${addr.port}/stats`);
+      const res = await fetch(`http://127.0.0.1:${addr.port}/stats`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       assert.equal(res.status, 200);
       const body = (await res.json()) as { tokensSavedTotal: number; modelName: string };
       assert.equal(body.tokensSavedTotal, 4750);
