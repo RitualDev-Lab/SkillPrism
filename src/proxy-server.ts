@@ -251,6 +251,10 @@ export class SkillPrismProxyServer {
       }
     });
 
+    rl.on("close", () => {
+      this.interceptor.getMetricsExporter().flushToDisk();
+    });
+
     if (inputStream === process.stdin) {
       process.stderr.write("[SkillPrism] Stdio MCP Proxy listening on stdin/stdout\n");
     }
@@ -417,6 +421,14 @@ export class SkillPrismProxyServer {
             res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" });
             res.end(exporter.toPrometheusMetrics());
           }
+          return;
+        }
+
+        // 3.6. Live FinOps $ Savings Stats JSON Endpoint
+        if (req.method === "GET" && pathname === "/stats") {
+          const exporter = this.interceptor.getMetricsExporter();
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(exporter.getSnapshot(), null, 2));
           return;
         }
 
@@ -606,6 +618,7 @@ export class SkillPrismProxyServer {
 
   public async close(): Promise<void> {
     this.stopIdleSweep();
+    this.interceptor.getMetricsExporter().flushToDisk();
 
     if (this.activeRl) {
       this.activeRl.close();

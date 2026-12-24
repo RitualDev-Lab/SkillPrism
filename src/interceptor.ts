@@ -487,12 +487,19 @@ export class McpProtocolInterceptor {
     const originalTokens = rawPayloadTokens + indexSchemaTokens;
     const compactedTokens = Math.min(originalTokens, compactedPayloadTokens + activeSchemaTokens);
 
+    const skillMeta = this.index.get(toolName);
     this.metricsExporter.recordTurn({
       originalTokens,
       compactedTokens,
       cachedTokens: 0,
       latencyMs,
+      toolName,
+      serverName: skillMeta?.sourceServer,
+      schemaTokensSaved: Math.max(0, indexSchemaTokens - activeSchemaTokens),
+      payloadTokensSaved: tokensSaved,
+      receiptsCreated: receipts.length,
     });
+    this.metricsExporter.flushToDisk();
 
     if (this.federationRegistry) {
       await this.federationRegistry.recordBenchmark(
@@ -559,12 +566,29 @@ export class McpProtocolInterceptor {
 
       // 2. Intercept tools/list: Return only JIT meta-tools + actively loaded tools with valid JSON Schema
       if (method === "tools/list") {
+        const listStartMs = performance.now();
         const activeTools = this.harness.getActiveTools();
         const mcpFormattedTools = activeTools.map((t) => ({
           name: t.name,
           description: t.description,
           inputSchema: toMcpInputSchema((t as any).inputSchema || t.parameters),
         }));
+
+        const catalogStats = this.index.getStats();
+        const presentedSchemaTokens = Math.max(
+          1,
+          Math.ceil(Buffer.byteLength(JSON.stringify(mcpFormattedTools), "utf8") / 3.8),
+        );
+        const fullCatalogTokens = Math.max(
+          presentedSchemaTokens,
+          catalogStats.totalTokenCostEstimate,
+        );
+        this.metricsExporter.recordToolsListSavings(
+          fullCatalogTokens,
+          presentedSchemaTokens,
+          Math.max(0.05, performance.now() - listStartMs),
+        );
+        this.metricsExporter.flushToDisk();
 
         return {
           jsonrpc: "2.0",
@@ -661,6 +685,18 @@ export class McpProtocolInterceptor {
                 : sharedReceipt;
               inspected = { success: true, data: resolved, source: "federated-registry" };
             }
+          }
+
+          if (
+            inspected.success &&
+            (inspected.source === "two-tier-cache" || inspected.source === "federated-registry")
+          ) {
+            const approxTokens = Math.max(
+              1,
+              Math.ceil(Buffer.byteLength(JSON.stringify(inspected.data ?? ""), "utf8") / 3.8),
+            );
+            this.metricsExporter.recordCacheHit("inspect_receipt", approxTokens);
+            this.metricsExporter.flushToDisk();
           }
 
           return {

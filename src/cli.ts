@@ -7,12 +7,20 @@ import {
   formatTrajectoryMarkdown,
 } from "./benchmark.js";
 import { DevShelfSync } from "./devshelf-sync.js";
+import { FinOpsMetricsExporter, getDefaultTelemetryPath } from "./finops-exporter.js";
 import { JitHarness } from "./harness.js";
 import { SkillIndex } from "./index-store.js";
 import { initProject } from "./init.js";
 import { McpProtocolInterceptor } from "./interceptor.js";
 import { SkillPrismProxyServer } from "./proxy-server.js";
 import { SKILLPRISM_VERSION } from "./version.js";
+import {
+  discoverIdeMcpConfigs,
+  parseWrapCliArgs,
+  startWrappedStdioServer,
+  unwrapMcpConfig,
+  wrapMcpConfig,
+} from "./wrap.js";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -28,12 +36,18 @@ async function main() {
   const sqliteStore = new SkillPrismSqliteStore();
 
   const skipLocalCatalogHydration = command === "benchmark" || command === "demo";
+  const quietHydrationLog =
+    command === "proxy" ||
+    command === "wrap" ||
+    args.includes("--json") ||
+    args.includes("--markdown") ||
+    args.includes("--md");
 
   if (!skipLocalCatalogHydration && sqliteStore.isAvailable()) {
     const sqliteSkills = sqliteStore.loadSkills();
     if (sqliteSkills.length > 0) {
       index.registerBatch(sqliteSkills);
-      if (command !== "proxy") {
+      if (!quietHydrationLog) {
         console.log(
           `🗄️ Loaded ${sqliteSkills.length} tools from SQLite (${sqliteStore.getDbPath()})`,
         );
@@ -46,7 +60,7 @@ async function main() {
     try {
       const rawSaved = await fs.readFile(CATALOG_FILE, "utf8");
       const count = index.importFromJson(rawSaved);
-      if (count > 0 && command !== "proxy") {
+      if (count > 0 && !quietHydrationLog) {
         console.log(`📁 Loaded ${count} custom tools from .skillprism.json`);
       }
     } catch {
@@ -60,6 +74,7 @@ async function main() {
     const isClaude = args.includes("--claude") || args.includes("--all");
     const isAll = args.includes("--all");
     const isForce = args.includes("--force") || args.includes("--overwrite");
+    const isWrap = args.includes("--wrap");
 
     console.log("\n⚡ Initializing SkillPrism in current project (safe non-destructive mode)...\n");
 
@@ -69,6 +84,7 @@ async function main() {
       claude: isClaude,
       all: isAll,
       force: isForce,
+      wrap: isWrap,
     });
 
     for (const backup of result.backupsCreated) {
@@ -77,6 +93,12 @@ async function main() {
 
     for (const file of result.filesModified) {
       console.log(`✅ Safely updated ${file} (managed section preserved)`);
+    }
+
+    if (result.wrappedServers && result.wrappedServers > 0) {
+      console.log(
+        `🛡️ Wrapped ${result.wrappedServers} MCP server(s) behind SkillPrism JIT gateway (${result.upstreamsFile})`,
+      );
     }
 
     for (const warning of result.warnings) {
@@ -308,8 +330,28 @@ async function main() {
       idleTtlMs = seconds * 1000;
     }
 
+    const modelIdx = args.indexOf("--model");
+    const pricingModel = modelIdx !== -1 ? args[modelIdx + 1] : undefined;
+    const costIdx = args.indexOf("--cost-per-million");
+    const pricingCost =
+      costIdx !== -1 && args[costIdx + 1] ? Number.parseFloat(args[costIdx + 1]) : undefined;
+    const telemetryIdx = args.indexOf("--telemetry-file");
+    const telemetryFile =
+      telemetryIdx !== -1 && args[telemetryIdx + 1]
+        ? path.resolve(process.cwd(), args[telemetryIdx + 1])
+        : getDefaultTelemetryPath();
+
+    const metricsExporter = new FinOpsMetricsExporter({
+      persistPath: telemetryFile,
+      model: pricingModel,
+      costPerMillion: Number.isFinite(pricingCost) ? pricingCost : undefined,
+      loadExisting: true,
+      countSession: true,
+    });
+
     const harness = new JitHarness(index, turnTtl, idleTtlMs);
     const interceptor = new McpProtocolInterceptor(harness, index);
+    interceptor.setMetricsExporter(metricsExporter);
     interceptor.setSimulationMode(isSimulate);
     if (noTurnAdvance) {
       interceptor.setAutoStepTurns(false);
@@ -350,6 +392,7 @@ async function main() {
     const proxy = new SkillPrismProxyServer(interceptor);
 
     const cleanup = async () => {
+      metricsExporter.flushToDisk();
       await proxy.close();
       if (federationRegistry) {
         await federationRegistry.close();
@@ -460,16 +503,183 @@ async function main() {
     const budget = computeContextBudget(capacityTokens, modelName);
     console.log(`\n🧠 Context Window Dynamic Budget for '${modelName}':`);
     console.log(JSON.stringify(budget, null, 2));
+  } else if (command === "wrap") {
+    const parsed = parseWrapCliArgs(args.slice(1));
+
+    if (parsed.mode === "command" && parsed.command) {
+      try {
+        await startWrappedStdioServer({
+          command: parsed.command,
+          args: parsed.commandArgs,
+          serverName: parsed.serverName,
+          port: parsed.port,
+          host: parsed.host,
+          authToken: parsed.authToken,
+          turnTtl: parsed.turnTtl,
+          idleTtlMs: parsed.idleTtlMs,
+          simulate: parsed.simulate,
+          noTurnAdvance: parsed.noTurnAdvance,
+          telemetryPath: parsed.telemetryPath
+            ? path.resolve(process.cwd(), parsed.telemetryPath)
+            : getDefaultTelemetryPath(),
+          model: parsed.model,
+          costPerMillion: parsed.costPerMillion,
+          printStatsOnExit: parsed.printStats,
+          registerSignalHandlers: true,
+        });
+      } catch (err: any) {
+        console.error(`❌ Failed to wrap MCP server '${parsed.command}': ${err.message}`);
+        process.exit(1);
+      }
+      return;
+    }
+
+    const targetConfigs = parsed.configPath
+      ? [{ target: "custom" as const, configPath: path.resolve(process.cwd(), parsed.configPath) }]
+      : await discoverIdeMcpConfigs({
+          cwd: process.cwd(),
+          ide: parsed.ideTargets.length > 0 ? parsed.ideTargets : ["all"],
+        });
+
+    if (targetConfigs.length === 0) {
+      console.log(
+        "\n⚠️ No MCP configuration files found to wrap (checked .mcp.json, Cursor, Claude, Windsurf, Antigravity).",
+      );
+      console.log(
+        "👉 Wrap a single stdio MCP server directly instead:\n   npx -y @ritualdev-lab/skillprism wrap npx -y @modelcontextprotocol/server-github\n",
+      );
+      return;
+    }
+
+    let totalWrapped = 0;
+    const summaryResults = [];
+    for (const cfg of targetConfigs) {
+      try {
+        const res = await wrapMcpConfig(cfg.configPath, {
+          force: parsed.force,
+          backup: parsed.backup,
+        });
+        totalWrapped += res.wrappedServers;
+        summaryResults.push({ target: cfg.target, ...res });
+        if (!args.includes("--json")) {
+          if (res.wrappedServers > 0) {
+            console.log(
+              `✅ [${cfg.target}] Wrapped ${res.wrappedServers} server(s) (${res.serverNames.join(", ")}) in ${res.configPath}`,
+            );
+            console.log(`   ↳ Upstreams saved to: ${res.upstreamsPath}`);
+          } else if (res.alreadyWrapped) {
+            console.log(`ℹ️ [${cfg.target}] Already wrapped by SkillPrism: ${res.configPath}`);
+          } else {
+            console.log(`ℹ️ [${cfg.target}] No upstream MCP servers found in ${res.configPath}`);
+          }
+        }
+      } catch (err: any) {
+        if (!args.includes("--json")) {
+          console.error(`❌ [${cfg.target}] Failed to wrap ${cfg.configPath}: ${err.message}`);
+        }
+      }
+    }
+
+    if (args.includes("--json")) {
+      console.log(JSON.stringify({ totalWrapped, results: summaryResults }, null, 2));
+    } else {
+      console.log(
+        `\n🚀 Done (${totalWrapped} MCP server(s) wrapped). Run 'skillprism stats' after using your IDE to see live $ savings!\n`,
+      );
+    }
+  } else if (command === "unwrap") {
+    const parsed = parseWrapCliArgs(args.slice(1));
+    const targetConfigs = parsed.configPath
+      ? [{ target: "custom" as const, configPath: path.resolve(process.cwd(), parsed.configPath) }]
+      : await discoverIdeMcpConfigs({
+          cwd: process.cwd(),
+          ide: parsed.ideTargets.length > 0 ? parsed.ideTargets : ["all"],
+        });
+
+    const results = [];
+    for (const cfg of targetConfigs) {
+      const res = await unwrapMcpConfig(cfg.configPath);
+      results.push({ target: cfg.target, ...res });
+      if (!args.includes("--json")) {
+        if (res.restored) {
+          console.log(
+            `✅ [${cfg.target}] Restored ${res.restoredServers.length} server(s) in ${res.configPath} (${res.source})`,
+          );
+        } else {
+          console.log(`ℹ️ [${cfg.target}] Nothing to unwrap in ${res.configPath}`);
+        }
+      }
+    }
+
+    if (args.includes("--json")) {
+      console.log(JSON.stringify({ results }, null, 2));
+    }
   } else if (command === "stats") {
-    const stats = index.getStats();
-    console.log("\n📊 SkillPrism Index Telemetry:");
-    console.log(JSON.stringify(stats, null, 2));
+    const telemetryIdx = args.indexOf("--telemetry-file");
+    const telemetryFile =
+      telemetryIdx !== -1 && args[telemetryIdx + 1]
+        ? path.resolve(process.cwd(), args[telemetryIdx + 1])
+        : getDefaultTelemetryPath();
+
+    if (args.includes("--reset")) {
+      const removed = FinOpsMetricsExporter.resetPersistedTelemetry(telemetryFile);
+      console.log(
+        removed
+          ? `🧹 Reset persisted FinOps telemetry at ${telemetryFile}`
+          : `ℹ️ No telemetry file found at ${telemetryFile}`,
+      );
+      return;
+    }
+
+    const modelIdx = args.indexOf("--model");
+    const pricingModel = modelIdx !== -1 ? args[modelIdx + 1] : undefined;
+    const costIdx = args.indexOf("--cost-per-million");
+    const pricingCost =
+      costIdx !== -1 && args[costIdx + 1] ? Number.parseFloat(args[costIdx + 1]) : undefined;
+
+    const exporter = new FinOpsMetricsExporter({
+      persistPath: telemetryFile,
+      model: pricingModel,
+      costPerMillion: Number.isFinite(pricingCost) ? pricingCost : undefined,
+      loadExisting: true,
+    });
+    const catalogStats = index.getStats();
+
+    if (args.includes("--json")) {
+      console.log(
+        JSON.stringify(
+          {
+            telemetryFile,
+            telemetry: exporter.getSnapshot(),
+            equivalents: exporter.toSavingsEquivalents(),
+            catalog: catalogStats,
+          },
+          null,
+          2,
+        ),
+      );
+    } else if (args.includes("--markdown") || args.includes("--md")) {
+      console.log(exporter.formatStatsMarkdown(catalogStats));
+    } else {
+      console.log(exporter.formatStatsText(catalogStats));
+      if (exporter.getSnapshot().turnsRecorded === 0) {
+        console.log(
+          "👉 Start recording live savings right now:\n   npx -y @ritualdev-lab/skillprism wrap --ide all\n   npx -y @ritualdev-lab/skillprism wrap npx -y @modelcontextprotocol/server-github\n",
+        );
+      }
+    }
   } else {
     console.log(`
 📚 SkillPrism v${SKILLPRISM_VERSION} — Progressive Skill Disclosure Engine
 
 USAGE:
-  skillprism init [--cursor|--claude|--all] Non-destructive config initializer (.mcp.json, CLAUDE.md)
+  skillprism init [--cursor|--claude|--all] [--wrap]
+                                           Non-destructive config initializer (add --wrap to convert existing servers)
+  skillprism wrap <command> [args...]      1-command stdio MCP wrapper (auto-discovers tools, compacts payloads, tracks $ saved)
+  skillprism wrap [--ide <cursor|claude|windsurf|antigravity|all>] [--config <file>]
+                                           Wrap all MCP servers in IDE/.mcp.json configs behind SkillPrism in 1 command
+  skillprism unwrap [--ide ...|--config <file>]
+                                           Restore wrapped IDE/.mcp.json MCP configs from backup
   skillprism search <intent>               Search out-of-context tool index by intent
   skillprism add <mcp-endpoint>            Fetch & register tools from remote MCP server
   skillprism import <openapi.json>         Convert OpenAPI 3.0 or JSON catalog into tools
@@ -491,15 +701,15 @@ USAGE:
                    [--config <file>]       Path to custom MCP servers config (default: .mcp.json)
   skillprism graph [--output <file.html>]  Render interactive D3 visual graph of tool clusters & heatmaps
   skillprism budget [model-name]           Inspect dynamic context window budget for host LLM
-  skillprism stats                         Inspect catalog token savings and metrics
+  skillprism stats [--json|--markdown|--reset] [--model <name>]
+                                           Show live cumulative tokens & USD $ saved telemetry
 
 EXAMPLES:
+  $ npx -y @ritualdev-lab/skillprism wrap npx -y @modelcontextprotocol/server-github
+  $ npx -y @ritualdev-lab/skillprism wrap --ide all
+  $ npx -y @ritualdev-lab/skillprism stats --markdown
   $ npx -y @ritualdev-lab/skillprism demo --markdown
-  $ npx -y @ritualdev-lab/skillprism benchmark --sample --markdown
-  $ npx -y @ritualdev-lab/skillprism init --cursor
-  $ npx -y @ritualdev-lab/skillprism search "upload file to s3"
-  $ npx -y @ritualdev-lab/skillprism proxy --stdio --turn-ttl 5
-  $ npx -y @ritualdev-lab/skillprism proxy --port 8080 --auth-token secret-token --dry-run-simulation
+  $ npx -y @ritualdev-lab/skillprism init --cursor --wrap
 `);
   }
 }

@@ -11,6 +11,8 @@ export default defineConfig({
     harness: "src/harness.ts",
     interceptor: "src/interceptor.ts",
     cache: "src/prompt-cache-stack.ts",
+    wrap: "src/wrap.ts",
+    finops: "src/finops-exporter.ts",
     cli: "src/cli.ts",
   },
   format: ["esm"],
