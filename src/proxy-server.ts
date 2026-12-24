@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import * as readline from "node:readline";
 import type { FederatedSkillRegistry } from "./federation.js";
@@ -18,6 +18,7 @@ export interface ProxyServerOptions {
   host?: string;
   authToken?: string;
   allowedOrigins?: string[];
+  allowedHosts?: string[];
   maxBodySizeBytes?: number;
   enableSessionIsolation?: boolean;
   metricsExporter?: FinOpsMetricsExporter;
@@ -91,6 +92,9 @@ export class SkillPrismProxyServer {
   private sessionIsolationEnabled = false;
   private authToken?: string;
   private allowedOrigins?: string[];
+  private allowedHosts?: string[];
+  private boundHost = "127.0.0.1";
+  private boundPort = 0;
   private maxBodySizeBytes = 2 * 1024 * 1024; // 2MB default limit
   private redisSentinel?: RedisSentinelRoutingClient;
 
@@ -260,15 +264,64 @@ export class SkillPrismProxyServer {
     }
   }
 
+  private isLoopbackHost(host: string): boolean {
+    const clean = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
+    return clean === "127.0.0.1" || clean === "localhost" || clean === "::1";
+  }
+
+  private extractHostnameFromHeader(hostHeader: string | undefined): string {
+    if (!hostHeader) return "";
+    const trimmed = hostHeader.trim().toLowerCase();
+    if (trimmed.startsWith("[")) {
+      const endBracket = trimmed.indexOf("]");
+      return endBracket === -1 ? trimmed : trimmed.slice(0, endBracket + 1);
+    }
+    const colonIdx = trimmed.indexOf(":");
+    return colonIdx === -1 ? trimmed : trimmed.slice(0, colonIdx);
+  }
+
+  private isAllowedOrigin(origin: string): string | null {
+    const clean = origin.trim();
+    if (!clean || clean === "null") return null;
+
+    if (this.allowedOrigins && this.allowedOrigins.length > 0) {
+      if (this.allowedOrigins.includes("*")) {
+        // Explicit wildcard opt-in only matches explicit non-null HTTP/HTTPS origins
+        if (/^https?:\/\/[^/\s]+$/i.test(clean)) {
+          return clean;
+        }
+        return null;
+      }
+      return this.allowedOrigins.includes(clean) ? clean : null;
+    }
+
+    return null;
+  }
+
+  /**
+   * Returns the active HTTP authentication token (auto-generated CSPRNG token if none configured).
+   */
+  public getAuthToken(): string | undefined {
+    return this.authToken;
+  }
+
   /**
    * Start HTTP JSON-RPC & Server-Sent Events (SSE) server with auth, CORS, and size limits
    */
   public startHttp(options: ProxyServerOptions = {}): Promise<void> {
     const port = options.port !== undefined ? options.port : 8080;
     const host = options.host || "127.0.0.1";
+    this.boundHost = host;
+    this.boundPort = port;
 
-    this.authToken = options.authToken || process.env.SKILLPRISM_AUTH_TOKEN;
+    // Fail closed: require Bearer/API-key auth by default on HTTP transport (prevent drive-by browser calls)
+    const configuredToken = options.authToken || process.env.SKILLPRISM_AUTH_TOKEN;
+    this.authToken =
+      configuredToken && configuredToken.trim().length > 0
+        ? configuredToken.trim()
+        : randomBytes(24).toString("hex");
     this.allowedOrigins = options.allowedOrigins;
+    this.allowedHosts = options.allowedHosts;
     this.maxBodySizeBytes = options.maxBodySizeBytes || 2 * 1024 * 1024;
     this.sessionIsolationEnabled = Boolean(options.enableSessionIsolation);
 
@@ -295,14 +348,45 @@ export class SkillPrismProxyServer {
     return new Promise((resolve, reject) => {
       const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
         const origin = req.headers.origin;
+        const secFetchSite =
+          typeof req.headers["sec-fetch-site"] === "string"
+            ? req.headers["sec-fetch-site"].toLowerCase()
+            : undefined;
 
-        // 1. Origin / CORS Controls
-        if (
-          this.allowedOrigins &&
-          this.allowedOrigins.length > 0 &&
-          !this.allowedOrigins.includes("*")
-        ) {
-          if (origin && !this.allowedOrigins.includes(origin)) {
+        // 0. Host header check (DNS rebinding guard when bound locally)
+        if (this.isLoopbackHost(this.boundHost)) {
+          const reqHostname = this.extractHostnameFromHeader(req.headers.host);
+          const hostAllowed =
+            !req.headers.host ||
+            this.isLoopbackHost(reqHostname) ||
+            (this.allowedHosts ? this.allowedHosts.map((h) => h.toLowerCase()).includes(reqHostname) : false);
+          if (!hostAllowed) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                error: "Forbidden",
+                message: `Host '${reqHostname}' is not permitted.`,
+              }),
+            );
+            return;
+          }
+        }
+
+        // 1. Fail-closed Origin / CORS & Cross-Site Browser Request Controls
+        if (secFetchSite === "cross-site" && (!origin || !this.isAllowedOrigin(origin))) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              error: "Forbidden",
+              message: "Cross-site browser requests to SkillPrism HTTP transport are blocked.",
+            }),
+          );
+          return;
+        }
+
+        if (origin !== undefined) {
+          const allowedOrigin = this.isAllowedOrigin(origin);
+          if (!allowedOrigin) {
             res.writeHead(403, { "Content-Type": "application/json" });
             res.end(
               JSON.stringify({
@@ -312,23 +396,25 @@ export class SkillPrismProxyServer {
             );
             return;
           }
-          if (origin) {
-            res.setHeader("Access-Control-Allow-Origin", origin);
-            res.setHeader("Vary", "Origin");
-          }
+          res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+          res.setHeader("Vary", "Origin");
+          res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
+          res.setHeader(
+            "Access-Control-Allow-Headers",
+            "Content-Type, Authorization, x-api-key, mcp-session-id, x-session-id",
+          );
         } else {
-          res.setHeader("Access-Control-Allow-Origin", "*");
+          res.setHeader("Vary", "Origin");
         }
 
-        res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
-        res.setHeader(
-          "Access-Control-Allow-Headers",
-          "Content-Type, Authorization, x-api-key, mcp-session-id, x-session-id",
-        );
-
         if (req.method === "OPTIONS") {
-          res.writeHead(204);
-          res.end();
+          if (origin === undefined || this.isAllowedOrigin(origin)) {
+            res.writeHead(204);
+            res.end();
+          } else {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "Forbidden" }));
+          }
           return;
         }
 
@@ -471,6 +557,21 @@ export class SkillPrismProxyServer {
           req.method === "POST" &&
           (pathname === "/mcp" || pathname === "/rpc" || pathname === "/")
         ) {
+          const contentType =
+            typeof req.headers["content-type"] === "string"
+              ? req.headers["content-type"].toLowerCase()
+              : "";
+          if (!contentType.includes("application/json")) {
+            res.writeHead(415, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                error: "Unsupported Media Type",
+                message: "Content-Type must be application/json.",
+              }),
+            );
+            return;
+          }
+
           // Pre-check Content-Length header against max payload size limit
           const contentLengthStr = req.headers["content-length"];
           if (contentLengthStr) {
@@ -562,6 +663,7 @@ export class SkillPrismProxyServer {
       server.listen(port, host, () => {
         const addr = server.address();
         const actualPort = addr && typeof addr === "object" ? addr.port : port;
+        this.boundPort = actualPort;
         console.log(
           `[SkillPrism] Transparent MCP Proxy running at http://${host}:${actualPort}/mcp`,
         );

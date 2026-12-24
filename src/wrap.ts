@@ -551,6 +551,11 @@ export async function startWrappedStdioServer(
       authToken: options.authToken,
       metricsExporter,
     });
+    if (!options.authToken && !process.env.SKILLPRISM_AUTH_TOKEN) {
+      process.stderr.write(
+        `[SkillPrism] HTTP Bearer token (ephemeral): ${proxy.getAuthToken()}\n`,
+      );
+    }
   } else {
     proxy.startStdio(options.inputStream, options.outputStream);
     const stdinStream = options.inputStream ?? process.stdin;

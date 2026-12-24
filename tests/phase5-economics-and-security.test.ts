@@ -240,13 +240,18 @@ test("Phase 5: Request Payload Size Limiting (413 Payload Too Large)", async () 
 
   const addr = proxy.getAddress();
   assert.ok(addr);
+  const authToken = proxy.getAuthToken();
+  assert.ok(authToken);
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
     // 1. Normal small payload succeeds
     const smallRes = await fetch(`${baseUrl}/mcp`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
     });
     assert.equal(smallRes.status, 200);
@@ -266,7 +271,10 @@ test("Phase 5: Request Payload Size Limiting (413 Payload Too Large)", async () 
 
     const largeRes = await fetch(`${baseUrl}/mcp`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
       body: oversizedBody,
     });
     assert.equal(largeRes.status, 413);
@@ -303,6 +311,8 @@ test("Phase 5: Multi-Tenant Session Isolation (mcp-session-id)", async () => {
 
   const addr = proxy.getAddress();
   assert.ok(addr);
+  const sessionAuthToken = proxy.getAuthToken();
+  assert.ok(sessionAuthToken);
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
@@ -311,6 +321,7 @@ test("Phase 5: Multi-Tenant Session Isolation (mcp-session-id)", async () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionAuthToken}`,
         "mcp-session-id": "session-alpha",
       },
       body: JSON.stringify({
@@ -330,6 +341,7 @@ test("Phase 5: Multi-Tenant Session Isolation (mcp-session-id)", async () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionAuthToken}`,
         "mcp-session-id": "session-alpha",
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
@@ -343,6 +355,7 @@ test("Phase 5: Multi-Tenant Session Isolation (mcp-session-id)", async () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionAuthToken}`,
         "mcp-session-id": "session-beta",
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list" }),
@@ -357,6 +370,7 @@ test("Phase 5: Multi-Tenant Session Isolation (mcp-session-id)", async () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionAuthToken}`,
         "mcp-session-id": "session-beta",
       },
       body: JSON.stringify({
@@ -377,6 +391,7 @@ test("Phase 5: Multi-Tenant Session Isolation (mcp-session-id)", async () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionAuthToken}`,
         "mcp-session-id": "session-alpha",
       },
       body: JSON.stringify({
