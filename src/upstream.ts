@@ -338,6 +338,13 @@ export class UpstreamManager {
   public getConnectedServers(): string[] {
     return Array.from(this.servers.keys());
   }
+
+  /**
+   * Get full tool definitions discovered for a connected upstream server
+   */
+  public getServerToolDefinitions(serverName: string): UpstreamToolDefinition[] {
+    return [...(this.servers.get(serverName)?.toolDefinitions || [])];
+  }
 }
 
 function serverEntryTools(

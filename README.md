@@ -18,12 +18,19 @@
 - **Embeddings (optional):** semantic ranking can use a local ONNX transformer (`@xenova/transformers`, `Xenova/all-MiniLM-L6-v2`) when installed as an *optional peer dependency* (`npm i @xenova/transformers`). It is dynamically imported and never required at startup — without it SkillPrism transparently falls back to the built-in FastText/BM25 ranking, zero-network either way.
 
 ```bash
+# 1-Command MCP Wrapper: wrap Cursor/Claude/Windsurf configs or any stdio MCP server
+npx -y @ritualdev-lab/skillprism wrap --ide all
+npx -y @ritualdev-lab/skillprism wrap npx -y @modelcontextprotocol/server-github
+
+# View live cumulative tokens & USD $ saved across wrapped sessions
+npx -y @ritualdev-lab/skillprism stats --markdown
+
 # Run zero-config sample BPE benchmark or print a shareable Markdown receipt (`cl100k_base`)
 npx -y @ritualdev-lab/skillprism benchmark --sample
 npx -y @ritualdev-lab/skillprism demo --markdown
 
-# Wire SkillPrism non-destructively into Cursor or Claude Code
-npx -y @ritualdev-lab/skillprism init
+# Wire SkillPrism non-destructively into Cursor or Claude Code (--wrap extracts existing servers)
+npx -y @ritualdev-lab/skillprism init --wrap
 ```
 
 <p align="center">

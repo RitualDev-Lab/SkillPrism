@@ -23,4 +23,5 @@ export * from "./taint-tracker.js";
 export * from "./prompt-cache-stack.js";
 export * from "./finops-exporter.js";
 export * from "./redis-sentinel.js";
+export * from "./wrap.js";
 export * from "./version.js";

@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { wrapMcpConfig } from "./wrap.js";
 
 export const MANAGED_START_MARKER = "<!-- SKILLPRISM:START -->";
 export const MANAGED_END_MARKER = "<!-- SKILLPRISM:END -->";
@@ -31,6 +32,7 @@ export interface InitOptions {
   all?: boolean;
   force?: boolean;
   backup?: boolean;
+  wrap?: boolean;
 }
 
 export interface InitResult {
@@ -39,6 +41,8 @@ export interface InitResult {
   backupsCreated: string[];
   warnings: string[];
   errors: string[];
+  wrappedServers?: number;
+  upstreamsFile?: string;
 }
 
 /**
@@ -234,11 +238,31 @@ export async function initProject(options: InitOptions = {}): Promise<InitResult
     errors.push(patchResult.error);
   }
 
+  let wrappedServers: number | undefined;
+  let upstreamsFile: string | undefined;
+  if (options.wrap && patchResult.success) {
+    try {
+      const wrapRes = await wrapMcpConfig(mcpConfigPath, {
+        force,
+        backup: shouldBackup,
+      });
+      wrappedServers = wrapRes.wrappedServers;
+      if (wrapRes.wrappedServers > 0) {
+        upstreamsFile = wrapRes.upstreamsPath;
+        filesModified.push(path.relative(cwd, wrapRes.upstreamsPath) || wrapRes.upstreamsPath);
+      }
+    } catch (err: any) {
+      errors.push(`Failed to wrap existing MCP servers: ${err.message}`);
+    }
+  }
+
   return {
     success: errors.length === 0,
     filesModified,
     backupsCreated,
     warnings,
     errors,
+    ...(wrappedServers !== undefined ? { wrappedServers } : {}),
+    ...(upstreamsFile ? { upstreamsFile } : {}),
   };
 }

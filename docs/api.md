@@ -21,6 +21,8 @@ npm install @ritualdev-lab/skillprism
 | `@ritualdev-lab/skillprism/harness` | `JitHarness` JIT schema activation with turn & idle TTLs |
 | `@ritualdev-lab/skillprism/interceptor` | `McpInterceptor` JSON-RPC proxy & taint guard |
 | `@ritualdev-lab/skillprism/cache` | `PromptCacheStack` & prompt prefix optimization |
+| `@ritualdev-lab/skillprism/wrap` | `wrapMcpConfig`, `unwrapMcpConfig`, `discoverIdeMcpConfigs`, `startWrappedStdioServer` |
+| `@ritualdev-lab/skillprism/finops` | `FinOpsMetricsExporter`, `MODEL_PRICING_USD_PER_MILLION`, persistent `$` savings telemetry |
 
 ## Quick Examples
 
